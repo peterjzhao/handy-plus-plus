@@ -28,8 +28,8 @@ const MODEL_NAME: &str = "Handy++ Speech";
 // with PLACEHOLDER_OWNER or REVISION is not a 40-character commit id. Set
 // HANDY_PLUS_ALLOW_UNPINNED_MODEL=1 to build a release for testing anyway.
 // ============================================================================
-const REPO_ID: &str = "OWNER/handy-plus-speech";
-const REVISION: &str = "main";
+const REPO_ID: &str = "dihmaxxer/handy-plus-speech";
+const REVISION: &str = "d175fb9df8fae34d3c535aeea32c28c73448ed23";
 pub const FILE_NAME: &str = "handy-plus-speech-1-Q8_0.gguf";
 const FILE_SIZE: u64 = 2_185_030_752;
 pub const FILE_SHA256: &str = "e5441622661b20864ffc7ba3feaa34fa0f49e03aefa701ad70e4d6a480d656e8";

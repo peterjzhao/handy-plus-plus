@@ -11,7 +11,8 @@ speech-to-text app by CJ Pais, under the same MIT licence. What it adds:
   transcript: fillers, false starts and spoken corrections are dropped, and the meaning is kept.
 - English and Mandarin, including both in one sentence.
 
-The speech model is a separate download, fetched on first launch. Handy++ has been built and tested
+The speech model, [Handy++ Speech](https://huggingface.co/dihmaxxer/handy-plus-speech), is a separate
+download, fetched on first launch. Handy++ has been built and tested
 on macOS only. Notes on how it was built are in [docs/handy-plus/](docs/handy-plus/STATUS.md).
 
 The rest of this README is upstream Handy's.
