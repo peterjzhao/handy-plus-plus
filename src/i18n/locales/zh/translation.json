@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "针对台湾国语优化。支持语码转换。"
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "为听写调校"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "历史",
         "experimental": "实验性"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "实验性功能",
         "description": "启用仍在开发中的实验性功能。"
@@ -523,7 +538,8 @@
           "description": "在录制和转录期间显示可视反馈悬浮窗。在 Linux 上建议选择「无」。",
           "options": {
             "bottom": "底部",
-            "top": "顶部"
+            "top": "顶部",
+            "notch": "刘海"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "显示更多",
       "showLess": "收起",
       "dropTitle": "拖放到此处进行转录",
-      "dropDescription": "它会出现在历史记录中。"
+      "dropDescription": "它会出现在历史记录中。",
+      "edit": "更正文本",
+      "markRight": "标记为正确",
+      "unmarkRight": "取消标记",
+      "saveCorrection": "保存",
+      "cancelEdit": "取消",
+      "correctionError": "无法保存更正。",
+      "reviewError": "无法更新该条目。",
+      "retranscribeReviewed": "取消标记后才能重新转录",
+      "retranscribeCorrected": "已更正的条目无法重新转录",
+      "nothingSaid": "未说话",
+      "edited": "已编辑",
+      "acceptEdit": "采用编辑",
+      "discardEdit": "丢弃编辑"
     },
     "debug": {
       "title": "调试",
@@ -946,8 +975,10 @@
     "microphoneSilent": "麦克风只传来了静音。请检查它是否已静音，或在 设置 中选择其他麦克风。",
     "recordingFailedTitle": "录音启动失败",
     "modelLoadFailed": "Handy 无法加载此模型。请重试或选择其他模型。",
+    "modelLoadFailedOneModel": "Handy 无法加载语音模型。请重试，或在 设置 > 模型 中重新下载。",
     "modelLoadFailedTitle": "加载模型失败",
     "noModelSelected": "请在 设置 > 模型 中下载或选择一个模型。",
+    "noModelSelectedOneModel": "请在 设置 > 模型 中下载语音模型。",
     "noModelSelectedTitle": "未选择模型",
     "modelDownloadFailed": "下载失败",
     "pasteFailedTitle": "粘贴文本失败",

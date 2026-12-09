@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Оптимізовано для тайванської мандаринської. Підтримка перемикання мов."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Налаштована для диктування"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Історія",
         "experimental": "Експериментальне"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Експериментальні функції",
         "description": "Увімкнути експериментальні функції, які ще в розробці."
@@ -523,7 +538,8 @@
           "description": "Показувати візуальний оверлей під час запису та транскрипції. На Linux рекомендовано «Немає»",
           "options": {
             "bottom": "Внизу",
-            "top": "Вгорі"
+            "top": "Вгорі",
+            "notch": "Виріз"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Показати більше",
       "showLess": "Показати менше",
       "dropTitle": "Відпустіть, щоб розшифрувати",
-      "dropDescription": "Він з'явиться в історії."
+      "dropDescription": "Він з'явиться в історії.",
+      "edit": "Виправити текст",
+      "markRight": "Позначити як правильне",
+      "unmarkRight": "Зняти позначку",
+      "saveCorrection": "Зберегти",
+      "cancelEdit": "Скасувати",
+      "correctionError": "Не вдалося зберегти виправлення.",
+      "reviewError": "Не вдалося оновити запис.",
+      "retranscribeReviewed": "Зніміть позначку, щоб розшифрувати знову",
+      "retranscribeCorrected": "Виправлені записи не можна розшифрувати знову",
+      "nothingSaid": "Нічого не сказано",
+      "edited": "Змінено",
+      "acceptEdit": "Прийняти правку",
+      "discardEdit": "Відкинути правку"
     },
     "debug": {
       "title": "Дебаг",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Мікрофон передає лише тишу. Перевірте, чи не вимкнено звук, або виберіть інший мікрофон у Налаштуваннях.",
     "recordingFailedTitle": "Не вдалося розпочати запис",
     "modelLoadFailed": "Handy не вдалося завантажити цю модель. Спробуйте ще раз або виберіть іншу.",
+    "modelLoadFailedOneModel": "Handy не вдалося завантажити мовну модель. Спробуйте ще раз або завантажте її знову в розділі Налаштування > Моделі.",
     "modelLoadFailedTitle": "Не вдалося завантажити модель",
     "noModelSelected": "Завантажте або виберіть модель у розділі Налаштування > Моделі.",
+    "noModelSelectedOneModel": "Завантажте мовну модель у розділі Налаштування > Моделі.",
     "noModelSelectedTitle": "Модель не вибрано",
     "modelDownloadFailed": "Помилка завантаження",
     "pasteFailedTitle": "Не вдалося вставити текст",

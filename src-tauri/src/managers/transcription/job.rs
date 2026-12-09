@@ -6,6 +6,7 @@ use log::{debug, info, warn};
 use std::time::Instant;
 use transcribe_cpp::Transcript;
 
+use super::context::ContextSource;
 use super::{
     agreed_language, engine_error, post_process_transcription_text, real_time_factor, BatchContext,
     Transcription, TranscriptionManager,
@@ -34,19 +35,18 @@ pub trait ChunkControl {
 
 impl TranscriptionManager {
     /// Transcribe `audio` chunk by chunk with the selected model, one
-    /// paragraph per chunk. `None` if `control` stopped it.
+    /// paragraph per chunk, with the context `source` gives (a retried
+    /// dictation's stored screen context). `None` if `control` stopped it.
     pub fn transcribe_in_chunks(
         &self,
         audio: Vec<f32>,
         control: &dyn ChunkControl,
+        source: &ContextSource,
     ) -> Result<Option<Transcription>> {
         let started = Instant::now();
         let total = audio.len();
         if total == 0 {
-            return Ok(Some(Transcription {
-                text: String::new(),
-                language: None,
-            }));
+            return Ok(Some(Transcription::empty()));
         }
 
         self.touch_activity();
@@ -57,7 +57,7 @@ impl TranscriptionManager {
             active_model,
             setup,
             ..
-        } = self.batch_context(&audio)?;
+        } = self.batch_context(&audio, source)?;
 
         let backend = settings.vad_backend;
         let app_handle = self.app_handle.clone();
@@ -87,7 +87,7 @@ impl TranscriptionManager {
                     // A fresh mark per chunk: a dictation's cancel stops only
                     // the chunk it caught, which is then tried again.
                     let mark = self.engine.cancel_mark();
-                    match self.run_batch(mark, chunk.clone(), &setup.run_options, &active_model) {
+                    match self.run_batch(mark, chunk.clone(), &setup, &active_model) {
                         Ok(transcript) => break transcript,
                         Err(EngineError::Cancelled) if attempts < MAX_CHUNK_ATTEMPTS => {
                             warn!("A background chunk was cancelled; trying it again");
@@ -133,6 +133,8 @@ impl TranscriptionManager {
         Ok(Some(Transcription {
             text: paragraphs.join("\n\n"),
             language: Some(language),
+            raw_text: setup.raw_text().unwrap_or_default(),
+            context: Some(setup.context_record()),
         }))
     }
 }

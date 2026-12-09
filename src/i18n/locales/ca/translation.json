@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimitzat per al xinès mandarí de Taiwan. Admet l'alternança de llengües."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Ajustat per al dictat"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historial",
         "experimental": "Experimental"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Funcions experimentals",
         "description": "Activa les funcions experimentals que encara estan en desenvolupament."
@@ -523,7 +538,8 @@
           "description": "On apareix la finestra superposada a la pantalla durant l'enregistrament i la transcripció.",
           "options": {
             "bottom": "A baix",
-            "top": "A dalt"
+            "top": "A dalt",
+            "notch": "Osca"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Mostra'n més",
       "showLess": "Mostra'n menys",
       "dropTitle": "Deixa anar per transcriure",
-      "dropDescription": "Apareixerà a l'historial."
+      "dropDescription": "Apareixerà a l'historial.",
+      "edit": "Corregeix el text",
+      "markRight": "Marca com a correcte",
+      "unmarkRight": "Desmarca com a correcte",
+      "saveCorrection": "Desa",
+      "cancelEdit": "Cancel·la",
+      "correctionError": "No s'ha pogut desar la correcció.",
+      "reviewError": "No s'ha pogut actualitzar l'entrada.",
+      "retranscribeReviewed": "Desmarca-la per tornar a transcriure",
+      "retranscribeCorrected": "Les entrades corregides no es poden tornar a transcriure",
+      "nothingSaid": "No s'ha dit res",
+      "edited": "Editat",
+      "acceptEdit": "Accepta l'edició",
+      "discardEdit": "Descarta l'edició"
     },
     "debug": {
       "title": "Depuració",
@@ -946,8 +975,10 @@
     "microphoneSilent": "El micròfon només ha enviat silenci. Comprova que no estigui silenciat o tria un altre micròfon a Configuració.",
     "recordingFailedTitle": "No s'ha pogut iniciar l'enregistrament",
     "modelLoadFailed": "Handy no ha pogut carregar aquest model. Torna-ho a provar o tria'n un altre.",
+    "modelLoadFailedOneModel": "Handy no ha pogut carregar el model de veu. Torna-ho a provar o torna'l a baixar a Configuració > Models.",
     "modelLoadFailedTitle": "No s'ha pogut carregar el model",
     "noModelSelected": "Baixa o tria un model a Configuració > Models.",
+    "noModelSelectedOneModel": "Baixa el model de veu a Configuració > Models.",
     "noModelSelectedTitle": "Cap model seleccionat",
     "modelDownloadFailed": "Ha fallat la baixada",
     "pasteFailedTitle": "No s'ha pogut enganxar el text",

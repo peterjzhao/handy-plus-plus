@@ -90,37 +90,8 @@ fn find_best_match<'a>(
     let mut best_score = f64::MAX;
 
     for custom_word_key in custom_word_match_keys {
-        // Skip if lengths are too different (optimization + prevents over-matching)
-        // Use percentage-based check: max 25% length difference (prevents n-grams from
-        // matching significantly shorter custom words, e.g., "openaigpt" vs "openai")
-        let candidate_len = candidate.chars().count();
-        let custom_word_len = custom_word_key.key.chars().count();
-        let len_diff = candidate_len.abs_diff(custom_word_len) as f64;
-        let max_len = candidate_len.max(custom_word_len) as f64;
-        let max_allowed_diff = (max_len * 0.25).max(2.0); // At least 2 chars difference allowed
-        if len_diff > max_allowed_diff {
+        let Some(combined_score) = key_match_score(candidate, &custom_word_key.key) else {
             continue;
-        }
-
-        // Calculate Levenshtein distance (normalized by length)
-        let levenshtein_dist = levenshtein(candidate, &custom_word_key.key);
-        let levenshtein_score = if max_len > 0.0 {
-            levenshtein_dist as f64 / max_len
-        } else {
-            1.0
-        };
-
-        // Soundex is an English/ASCII phonetic algorithm. Numeric terms can
-        // still use edit distance, but must not receive a phonetic boost.
-        let phonetic_match = supports_soundex(candidate)
-            && supports_soundex(&custom_word_key.key)
-            && soundex(candidate, &custom_word_key.key);
-
-        // Combine scores: favor phonetic matches, but also consider string similarity
-        let combined_score = if phonetic_match {
-            levenshtein_score * 0.3 // Give significant boost to phonetic matches
-        } else {
-            levenshtein_score
         };
 
         // Accept if the score is good enough (configurable threshold)
@@ -131,6 +102,59 @@ fn find_best_match<'a>(
     }
 
     best_match.map(|m| (m, best_score))
+}
+
+/// How far apart two match keys sound and look: 0.0 is the same, about 1.0
+/// nothing alike. `None` when their lengths are too different to compare.
+///
+/// Normalised edit distance, cut to 30% when Soundex says they sound the same.
+fn key_match_score(candidate: &str, word_key: &str) -> Option<f64> {
+    // Skip if lengths are too different (optimization + prevents over-matching)
+    // Use percentage-based check: max 25% length difference (prevents n-grams from
+    // matching significantly shorter custom words, e.g., "openaigpt" vs "openai")
+    let candidate_len = candidate.chars().count();
+    let word_len = word_key.chars().count();
+    let len_diff = candidate_len.abs_diff(word_len) as f64;
+    let max_len = candidate_len.max(word_len) as f64;
+    let max_allowed_diff = (max_len * 0.25).max(2.0); // At least 2 chars difference allowed
+    if len_diff > max_allowed_diff {
+        return None;
+    }
+
+    // Calculate Levenshtein distance (normalized by length)
+    let levenshtein_dist = levenshtein(candidate, word_key);
+    let levenshtein_score = if max_len > 0.0 {
+        levenshtein_dist as f64 / max_len
+    } else {
+        1.0
+    };
+
+    // Soundex is an English/ASCII phonetic algorithm. Numeric terms can
+    // still use edit distance, but must not receive a phonetic boost.
+    let phonetic_match =
+        supports_soundex(candidate) && supports_soundex(word_key) && soundex(candidate, word_key);
+
+    // Combine scores: favor phonetic matches, but also consider string similarity
+    Some(if phonetic_match {
+        levenshtein_score * 0.3 // Give significant boost to phonetic matches
+    } else {
+        levenshtein_score
+    })
+}
+
+/// Handy++: how alike `heard` and `said` sound, with the same matching
+/// [`apply_custom_words`] uses: each side's words are joined into one key
+/// (lowercase letters and digits only, so "Charge B" meets "ChargeBee"),
+/// then scored by edit distance with a Soundex boost. 0.0 is the same.
+/// `None` when either key is empty or their lengths are too different.
+/// Keys with letters beyond ASCII get edit distance only.
+pub fn sound_alike_score(heard: &[&str], said: &[&str]) -> Option<f64> {
+    let heard = build_ngram(heard);
+    let said = build_ngram(said);
+    if heard.is_empty() || said.is_empty() {
+        return None;
+    }
+    key_match_score(&heard, &said)
 }
 
 /// Applies custom word corrections to transcribed text using fuzzy matching

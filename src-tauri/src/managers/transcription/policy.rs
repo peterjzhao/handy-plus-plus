@@ -39,8 +39,8 @@ pub enum LiveDecode {
 /// re-transcribed history entry, or a file from the CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchDecode {
-    /// Cut at pauses into chunks of about 30 s, each decoded in turn; a clip
-    /// of 40 s or less is one chunk.
+    /// Cut at pauses into chunks of about 15 s, each decoded in turn; a clip
+    /// of 20 s or less is one chunk.
     Chunked,
     /// One run.
     Whole,

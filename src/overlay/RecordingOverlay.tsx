@@ -24,6 +24,10 @@ type OverlayState =
   | "notice"
   | "live_notice";
 
+// The camera housing the overlay hangs from (logical points), sent by
+// `place_overlay` in overlay.rs; null when it isn't attached to one.
+type NotchShape = { width: number; height: number };
+
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";
 
@@ -75,7 +79,14 @@ const RecordingOverlay: React.FC = () => {
   const [session, setSession] = useState(0);
   // Overlay placement (top vs bottom of the screen). The Live panel grows downward
   // from a top overlay (oldest line under the pill) and upward from a bottom one.
-  const [position, setPosition] = useState<"top" | "bottom">("bottom");
+  // "notch" is a top overlay that grows out of the screen's notch.
+  const [position, setPosition] = useState<"top" | "bottom" | "notch">(
+    "bottom",
+  );
+  const [notch, setNotch] = useState<NotchShape | null>(null);
+  const notchRef = useRef<NotchShape | null>(null);
+  // Keeps the notch shape drawn while it shrinks back into the notch on hide.
+  const [leaving, setLeaving] = useState(false);
   // True once live text overflows the cap. A top overlay fades its top edge only
   // while overflowing, so the resting first line stays crisp flush under the pill.
   const [overflowing, setOverflowing] = useState(false);
@@ -99,9 +110,19 @@ const RecordingOverlay: React.FC = () => {
         setNotice(event.payload);
       });
 
+      // Sent just before each show, so it's current when show-overlay reads it.
+      const unlistenNotch = await listen<NotchShape | null>(
+        "overlay-notch",
+        (event) => {
+          notchRef.current = event.payload;
+          setNotch(event.payload);
+        },
+      );
+
       const unlistenShow = await listen("show-overlay", async (event) => {
         const overlayState = event.payload as OverlayState;
         clearTimeout(fadeTimerRef.current);
+        setLeaving(false);
         if (!isNoticeState(overlayState)) setNotice(null);
         // Reset synchronously before settings I/O. A fast microphone can emit
         // recording-ready while the awaits below are in flight; resetting after
@@ -119,8 +140,16 @@ const RecordingOverlay: React.FC = () => {
         try {
           const settings = await commands.getAppSettings();
           if (settings.status === "ok") {
+            const stored = settings.data.overlay_position;
+            // Notch on a screen without one is placed like Top.
             setPosition(
-              settings.data.overlay_position === "top" ? "top" : "bottom",
+              stored === "notch"
+                ? notchRef.current
+                  ? "notch"
+                  : "top"
+                : stored === "top"
+                  ? "top"
+                  : "bottom",
             );
           }
         } catch {
@@ -139,11 +168,13 @@ const RecordingOverlay: React.FC = () => {
 
       const unlistenHide = await listen("hide-overlay", () => {
         setIsVisible(false);
+        setLeaving(true);
         setCaptureReady(false);
         // A notice keeps rendering while it fades. Dropping the transcript here
         // stops a later notice from showing an old session's text.
         clearTimeout(fadeTimerRef.current);
         fadeTimerRef.current = setTimeout(() => {
+          setLeaving(false);
           setNotice(null);
           setStreamText({ committed: "", tentative: "" });
         }, OVERLAY_FADE_MS);
@@ -204,6 +235,7 @@ const RecordingOverlay: React.FC = () => {
       );
 
       return () => {
+        unlistenNotch();
         unlistenNotice();
         unlistenShow();
         unlistenHide();
@@ -263,7 +295,17 @@ const RecordingOverlay: React.FC = () => {
     );
   }, [noticeTitle, isVisible]);
 
-  if (!isVisible && !shownNotice) return null;
+  const attached = position === "notch" && notch !== null;
+  if (!isVisible && !shownNotice && !(attached && leaving)) return null;
+
+  // A notch overlay is a top overlay whose card is the notch grown downward.
+  const stageClass = attached ? "top notch" : position;
+  const stageStyle = attached
+    ? ({
+        "--notch-w": `${notch.width}px`,
+        "--notch-h": `${notch.height}px`,
+      } as React.CSSProperties)
+    : undefined;
 
   // Re-pin when the user is within ~a line of the bottom; unpin otherwise.
   const handleStreamScroll = () => {
@@ -377,7 +419,11 @@ const RecordingOverlay: React.FC = () => {
     const collapsed = working && !hasText;
 
     return (
-      <div dir={direction} className={`ov-stage ${position}`}>
+      <div
+        dir={direction}
+        className={`ov-stage ${stageClass}`}
+        style={stageStyle}
+      >
         {noticeProbe}
         <div
           key={session}
@@ -439,7 +485,8 @@ const RecordingOverlay: React.FC = () => {
   return (
     <div
       dir={direction}
-      className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}
+      className={`ov-stage ${stageClass} ov-fade ${isVisible ? "show" : ""}`}
+      style={stageStyle}
     >
       {noticeProbe}
       <div

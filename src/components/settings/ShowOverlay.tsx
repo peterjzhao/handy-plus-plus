@@ -32,6 +32,10 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
 
     const positionOptions = [
       {
+        value: "notch",
+        label: t("settings.advanced.overlay.position.options.notch"),
+      },
+      {
         value: "bottom",
         label: t("settings.advanced.overlay.position.options.bottom"),
       },
@@ -43,10 +47,13 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
 
     const selectedStyle = (getSetting("overlay_style") ||
       "live") as OverlayStyle;
-    // Only "top" and "bottom" are selectable; anything else (empty, or a legacy
-    // "none" from before the position was retired) falls back to "bottom".
+    // Anything unknown (empty, or a legacy "none" from before the position was
+    // retired) falls back to "bottom", as the backend reads it.
+    const storedPosition = getSetting("overlay_position");
     const selectedPosition: OverlayPosition =
-      getSetting("overlay_position") === "top" ? "top" : "bottom";
+      storedPosition === "top" || storedPosition === "notch"
+        ? storedPosition
+        : "bottom";
 
     return (
       <>

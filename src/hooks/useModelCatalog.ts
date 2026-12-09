@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { ModelInfo } from "@/bindings";
 import { useModelStore } from "@/stores/modelStore";
+import { useSettingsStore } from "@/stores/settingsStore";
 import {
   CURATED_ASR,
   groupModels,
@@ -9,16 +10,24 @@ import {
 } from "@/lib/models/catalog";
 import { makeGrading } from "@/lib/models/grading";
 import { repoIdOf } from "@/lib/models/retired";
+import {
+  HANDY_PLUS_SPEECH_ID,
+  HANDY_PLUS_SPEECH_MODEL,
+} from "@/lib/models/handyPlusSpeech";
 import { useMachineTier } from "./useMachineTier";
 
 /**
  * The app's models joined to the catalog by repo, with the picks, groups and
  * grades for these languages on this machine. Shared by onboarding and the
- * Models page; only curated models the app can download are offered.
+ * Models page; only curated models the app can download are offered, and
+ * Handy++ Speech. Outside debug mode that is Handy++ Speech alone, as the one
+ * pick.
  */
 export const useModelCatalog = (languages: string[]) => {
   const tier = useMachineTier();
   const infos = useModelStore((s) => s.models);
+  const debug = useSettingsStore((s) => s.settings?.debug_mode ?? false);
+  const ownInfo = infos.find((i) => i.id === HANDY_PLUS_SPEECH_ID);
 
   const infoByRepo = useMemo(() => {
     const map = new Map<string, ModelInfo>();
@@ -29,11 +38,23 @@ export const useModelCatalog = (languages: string[]) => {
     return map;
   }, [infos]);
 
-  const infoFor = (model: CatalogModel) => infoByRepo.get(model.repository);
+  const infoFor = (model: CatalogModel) =>
+    model.id === HANDY_PLUS_SPEECH_ID
+      ? ownInfo
+      : infoByRepo.get(model.repository);
 
+  const own = ownInfo && HANDY_PLUS_SPEECH_MODEL;
   const offered = useMemo(
-    () => CURATED_ASR.filter((m) => infoByRepo.has(m.repository)),
-    [infoByRepo],
+    () =>
+      debug
+        ? [
+            ...CURATED_ASR.filter((m) => infoByRepo.has(m.repository)),
+            ...(own ? [own] : []),
+          ]
+        : own
+          ? [own]
+          : [],
+    [debug, own, infoByRepo],
   );
 
   // Keyed by the codes: callers may pass a new array every render.
@@ -44,8 +65,13 @@ export const useModelCatalog = (languages: string[]) => {
   );
 
   const picks = useMemo(
-    () => picksFor(langs, (m) => infoByRepo.has(m.repository)),
-    [langs, infoByRepo],
+    () =>
+      debug
+        ? picksFor(langs, (m) => infoByRepo.has(m.repository))
+        : own
+          ? [{ model: own, role: "pick" as const }]
+          : [],
+    [debug, own, langs, infoByRepo],
   );
 
   const groups = useMemo(
@@ -60,7 +86,25 @@ export const useModelCatalog = (languages: string[]) => {
 
   /** A catalog model for a ModelInfo id (the backend's), if it's offered. */
   const catalogFor = (infoId: string): CatalogModel | undefined =>
-    offered.find((m) => infoByRepo.get(m.repository)?.id === infoId);
+    offered.find((m) => infoFor(m)?.id === infoId);
 
-  return { tier, offered, picks, groups, grading, infoFor, catalogFor };
+  /**
+   * A model by catalog id, offered or not: a pick made before debug mode
+   * changed what is offered keeps its download and selection.
+   */
+  const lookup = (id: string): CatalogModel | undefined =>
+    offered.find((m) => m.id === id) ??
+    CURATED_ASR.find((m) => m.id === id) ??
+    (own && own.id === id ? own : undefined);
+
+  return {
+    tier,
+    offered,
+    picks,
+    groups,
+    grading,
+    infoFor,
+    catalogFor,
+    lookup,
+  };
 };

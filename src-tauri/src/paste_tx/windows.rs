@@ -28,7 +28,7 @@ use windows::Win32::Foundation::{
 use super::{evaluate, send_chord, TxState, WaitDecision};
 use crate::clipboard::send_return_key;
 use crate::input::EnigoState;
-use crate::settings::{AutoSubmitKey, ClipboardHandling, PasteMethod};
+use crate::settings::{AutoSubmitKey, PasteMethod};
 use windows::Win32::Foundation::GlobalFree;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
@@ -76,6 +76,8 @@ pub(super) struct WinTxShared {
     /// ClipboardHandling::CopyToClipboard — settle by leaving the transcript
     /// on the clipboard as plain text instead of restoring the snapshot.
     preserve_transcript: bool,
+    /// The text left on the clipboard when `preserve_transcript`.
+    kept: String,
 }
 
 /// The transaction currently holding the clipboard, if any. A new
@@ -117,11 +119,12 @@ fn send_auto_submit(shared: &WinTxShared) {
 /// open: the system opens it on our behalf for WM_RENDERFORMAT; every other
 /// caller has to wrap this in OpenClipboard/CloseClipboard itself.
 unsafe fn render_text(shared: &WinTxShared) {
-    let wide_text: Vec<u16> = shared
-        .text
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    render_str(&shared.text);
+}
+
+/// Puts `text` on the open clipboard as `CF_UNICODETEXT`.
+unsafe fn render_str(text: &str) {
+    let wide_text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let Ok(hg) = GlobalAlloc(GMEM_MOVEABLE, wide_text.len() * 2) else {
         return;
     };
@@ -253,7 +256,7 @@ unsafe fn settle_clipboard(shared: &WinTxShared) {
         return;
     }
     let _ = EmptyClipboard();
-    render_text(shared);
+    render_str(&shared.kept);
     let _ = CloseClipboard();
     info!("[reliable-paste] left transcript on clipboard as plain text");
 }
@@ -578,7 +581,7 @@ pub(super) fn run(
     enigo: &mut enigo::Enigo,
     auto_submit: bool,
     auto_submit_key: AutoSubmitKey,
-    clipboard_handling: ClipboardHandling,
+    keep_on_clipboard: Option<&str>,
 ) -> Result<(), String> {
     let shared = Arc::new(WinTxShared {
         state: Mutex::new(TxState::new()),
@@ -589,7 +592,8 @@ pub(super) fn run(
         app_handle: app_handle.clone(),
         auto_submit,
         auto_submit_key,
-        preserve_transcript: clipboard_handling == ClipboardHandling::CopyToClipboard,
+        preserve_transcript: keep_on_clipboard.is_some(),
+        kept: keep_on_clipboard.unwrap_or(text).to_string(),
     });
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();

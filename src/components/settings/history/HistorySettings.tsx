@@ -9,10 +9,12 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { readFile } from "@tauri-apps/plugin-fs";
 import {
   Check,
+  CircleCheck,
   Copy,
   FileAudio,
   FilePlus,
   FolderOpen,
+  Pencil,
   RotateCcw,
   Star,
   Trash2,
@@ -34,6 +36,7 @@ import {
 import { formatDateTime } from "@/utils/dateFormat";
 import { AudioPlayer, AudioPlayerGroup } from "../../ui/AudioPlayer";
 import { Button } from "../../ui/Button";
+import { Textarea } from "../../ui/Textarea";
 import { copyToClipboard } from "./clipboard";
 import {
   pickAndTranscribeFiles,
@@ -63,6 +66,16 @@ const IconButton: React.FC<{
 );
 
 const PAGE_SIZE = 30;
+
+// What an entry pasted: after post-processing and the user's hook when
+// recorded, otherwise the transcription.
+const pastedText = (entry: HistoryEntry) =>
+  entry.final_text ?? entry.transcription_text;
+
+// The one text an entry shows, edits and copies: the user's correction if
+// there is one, otherwise what was pasted.
+const entryText = (entry: HistoryEntry) =>
+  entry.corrected_text ?? pastedText(entry);
 
 // Long text folds to this many lines until "Show more".
 const FOLDED_LINES = 4;
@@ -247,6 +260,45 @@ export const HistorySettings: React.FC = () => {
     }
   };
 
+  const replaceEntry = (entry: HistoryEntry) =>
+    setEntries((prev) => prev.map((e) => (e.id === entry.id ? entry : e)));
+
+  const saveCorrection = async (id: number, text: string) => {
+    const result = await commands.setHistoryEntryCorrection(id, text);
+    if (result.status !== "ok") {
+      throw new Error(String(result.error));
+    }
+    replaceEntry(result.data);
+  };
+
+  const discardEdit = async (id: number) => {
+    const result = await commands.discardHistoryEntryObserved(id);
+    if (result.status !== "ok") {
+      throw new Error(String(result.error));
+    }
+    replaceEntry(result.data);
+  };
+
+  const toggleReviewed = async (entry: HistoryEntry) => {
+    const reviewed = entry.reviewed_at === null;
+    // Optimistic update
+    replaceEntry({
+      ...entry,
+      reviewed_at: reviewed ? Math.floor(Date.now() / 1000) : null,
+    });
+    try {
+      const result = await commands.setHistoryEntryReviewed(entry.id, reviewed);
+      if (result.status !== "ok") {
+        throw new Error(String(result.error));
+      }
+      replaceEntry(result.data);
+    } catch (error) {
+      console.error("Failed to mark entry:", error);
+      replaceEntry(entry);
+      notify({ title: t("settings.history.reviewError") });
+    }
+  };
+
   const getAudioUrl = useCallback(
     async (fileName: string) => {
       try {
@@ -331,7 +383,10 @@ export const HistorySettings: React.FC = () => {
                 entry={entry}
                 job={jobs[entry.id]}
                 onToggleSaved={() => toggleSaved(entry.id)}
-                onCopyText={() => copyToClipboard(entry.transcription_text)}
+                onToggleReviewed={() => toggleReviewed(entry)}
+                onSaveCorrection={(text) => saveCorrection(entry.id, text)}
+                onDiscardEdit={() => discardEdit(entry.id)}
+                onCopyText={() => copyToClipboard(entryText(entry))}
                 getAudioUrl={getAudioUrl}
                 deleteAudio={deleteAudioEntry}
                 retryTranscription={commands.retryHistoryEntryTranscription}
@@ -380,6 +435,9 @@ interface HistoryEntryProps {
   entry: HistoryEntry;
   job?: ActiveJobStatus;
   onToggleSaved: () => void;
+  onToggleReviewed: () => Promise<void>;
+  onSaveCorrection: (text: string) => Promise<void>;
+  onDiscardEdit: () => Promise<void>;
   onCopyText: () => Promise<boolean>;
   getAudioUrl: (fileName: string) => Promise<string | null>;
   deleteAudio: (id: number) => Promise<void>;
@@ -391,6 +449,9 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   entry,
   job,
   onToggleSaved,
+  onToggleReviewed,
+  onSaveCorrection,
+  onDiscardEdit,
   onCopyText,
   getAudioUrl,
   deleteAudio,
@@ -403,14 +464,31 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   const [cancelling, setCancelling] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  // The correction being written, while editing.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  // Pressed mark: wait for it, so two clicks can't land out of order.
+  const [marking, setMarking] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
 
   // Queued or being transcribed in the background.
   const retrying = job !== undefined;
   useEffect(() => {
-    if (!retrying) setCancelling(false);
+    if (retrying) setDraft(null);
+    else setCancelling(false);
   }, [retrying]);
-  const hasTranscription = entry.transcription_text.trim().length > 0;
+  const editing = draft !== null;
+  const reviewed = entry.reviewed_at !== null;
+  const shownText = entryText(entry);
+  const hasTranscription = shownText.trim().length > 0;
+  // Corrected to nothing: nothing should have come out.
+  const correctedToNothing =
+    entry.corrected_text !== null && entry.corrected_text.trim() === "";
+  // The entry is part of the answer key, so its text mustn't change.
+  const locked = reviewed || entry.corrected_text !== null;
+  // The user edited the pasted text where it went, and hasn't reviewed it
+  // here: the edit is offered as the correction.
+  const savedEdit = locked ? null : entry.observed_text;
   const folded = hasTranscription && !retrying && !expanded;
 
   // Offer "Show more" only when the folded text is actually cut off.
@@ -422,7 +500,7 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [folded, entry.transcription_text]);
+  }, [folded, shownText, editing]);
 
   const handleLoadAudio = useCallback(
     () => getAudioUrl(entry.file_name),
@@ -442,6 +520,71 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
 
     setShowCopied(true);
     setTimeout(() => setShowCopied(false), 2000);
+  };
+
+  const startEditing = () => {
+    if (editing) return;
+    setDraft(savedEdit ?? shownText);
+  };
+
+  // With a saved edit, the check accepts it as the correction.
+  const handleToggleReviewed = async () => {
+    if (editing || marking) return;
+    setMarking(true);
+    try {
+      if (savedEdit !== null) {
+        await onSaveCorrection(savedEdit.trim());
+      } else {
+        await onToggleReviewed();
+      }
+    } catch (error) {
+      console.error("Failed to accept the edit:", error);
+      notify({ title: t("settings.history.correctionError") });
+    } finally {
+      setMarking(false);
+    }
+  };
+
+  const handleDiscardEdit = async () => {
+    if (marking) return;
+    setMarking(true);
+    try {
+      await onDiscardEdit();
+    } catch (error) {
+      console.error("Failed to discard the edit:", error);
+      notify({ title: t("settings.history.reviewError") });
+    } finally {
+      setMarking(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (draft === null || savingDraft) return;
+    setSavingDraft(true);
+    try {
+      // Trimmed; empty means nothing should have come out.
+      await onSaveCorrection(draft.trim());
+      setDraft(null);
+    } catch (error) {
+      console.error("Failed to save correction:", error);
+      notify({ title: t("settings.history.correctionError") });
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDraftKeyDown = (
+    event: React.KeyboardEvent<HTMLTextAreaElement>,
+  ) => {
+    // Escape or Enter during an input method's composition belongs to it.
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setDraft(null);
+    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      void handleSaveDraft();
+    }
   };
 
   const handleDeleteEntry = async () => {
@@ -492,6 +635,33 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
             )}
           </IconButton>
           <IconButton
+            onClick={startEditing}
+            disabled={retrying || editing}
+            active={editing}
+            title={t("settings.history.edit")}
+          >
+            <Pencil width={16} height={16} />
+          </IconButton>
+          <IconButton
+            onClick={handleToggleReviewed}
+            disabled={retrying || editing || marking}
+            active={reviewed}
+            title={
+              reviewed
+                ? t("settings.history.unmarkRight")
+                : savedEdit !== null
+                  ? t("settings.history.acceptEdit")
+                  : t("settings.history.markRight")
+            }
+          >
+            <CircleCheck
+              width={16}
+              height={16}
+              fill={reviewed ? "currentColor" : "none"}
+              stroke={reviewed ? "var(--color-background)" : "currentColor"}
+            />
+          </IconButton>
+          <IconButton
             onClick={onToggleSaved}
             active={entry.saved}
             title={
@@ -520,7 +690,14 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
           ) : (
             <IconButton
               onClick={() => retryTranscription(entry.id)}
-              title={t("settings.history.retranscribe")}
+              disabled={editing || locked}
+              title={
+                reviewed
+                  ? t("settings.history.retranscribeReviewed")
+                  : entry.corrected_text !== null
+                    ? t("settings.history.retranscribeCorrected")
+                    : t("settings.history.retranscribe")
+              }
             >
               <RotateCcw width={16} height={16} />
             </IconButton>
@@ -534,51 +711,105 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-col items-start gap-1 pb-2">
-        <p
-          ref={textRef}
-          className={`italic text-sm w-full ${
-            retrying
-              ? ""
-              : hasTranscription
-                ? "text-text select-text cursor-text whitespace-pre-wrap break-words"
-                : "text-ink-3"
-          }`}
-          style={
-            retrying
-              ? TRANSCRIBE_PULSE
-              : folded
-                ? {
-                    display: "-webkit-box",
-                    WebkitLineClamp: FOLDED_LINES,
-                    WebkitBoxOrient: "vertical",
-                    overflow: "hidden",
-                  }
-                : undefined
-          }
-        >
-          {retrying && <TranscribePulseKeyframes />}
-          {retrying
-            ? progressText
-            : hasTranscription
-              ? entry.transcription_text
-              : entry.source_name
-                ? // Cancelled, interrupted by a quit, or failed.
-                  t("settings.history.notTranscribed")
-                : t("settings.history.transcriptionFailed")}
-        </p>
-        {hasTranscription && !retrying && (expanded || overflows) && (
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            className="text-xs font-medium text-ink-3 hover:text-logo-primary cursor-pointer"
+      {editing ? (
+        <div className="flex flex-col gap-2 pb-2">
+          <Textarea
+            value={draft ?? ""}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleDraftKeyDown}
+            disabled={savingDraft}
+            variant="compact"
+            className="w-full"
+            autoFocus
+          />
+          <div className="flex gap-2">
+            <Button
+              onClick={handleSaveDraft}
+              variant="primary"
+              size="sm"
+              disabled={savingDraft}
+            >
+              {t("settings.history.saveCorrection")}
+            </Button>
+            <Button
+              onClick={() => setDraft(null)}
+              variant="secondary"
+              size="sm"
+              disabled={savingDraft}
+            >
+              {t("settings.history.cancelEdit")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-1 pb-2">
+          <p
+            ref={textRef}
+            className={`italic text-sm w-full ${
+              retrying
+                ? ""
+                : hasTranscription
+                  ? "text-text select-text cursor-text whitespace-pre-wrap break-words"
+                  : "text-ink-3"
+            }`}
+            style={
+              retrying
+                ? TRANSCRIBE_PULSE
+                : folded
+                  ? {
+                      display: "-webkit-box",
+                      WebkitLineClamp: FOLDED_LINES,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }
+                  : undefined
+            }
           >
-            {expanded
-              ? t("settings.history.showLess")
-              : t("settings.history.showMore")}
-          </button>
-        )}
-      </div>
+            {retrying && <TranscribePulseKeyframes />}
+            {retrying
+              ? progressText
+              : hasTranscription
+                ? shownText
+                : correctedToNothing
+                  ? t("settings.history.nothingSaid")
+                  : entry.source_name
+                    ? // Cancelled, interrupted by a quit, or failed.
+                      t("settings.history.notTranscribed")
+                    : t("settings.history.transcriptionFailed")}
+          </p>
+          {hasTranscription && !retrying && (expanded || overflows) && (
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              className="text-xs font-medium text-ink-3 hover:text-logo-primary cursor-pointer"
+            >
+              {expanded
+                ? t("settings.history.showLess")
+                : t("settings.history.showMore")}
+            </button>
+          )}
+          {savedEdit !== null && !retrying && (
+            <div className="flex items-start gap-2 w-full pt-1">
+              <span className="inline-flex items-center gap-0.5 shrink-0 rounded ps-1.5 pe-0.5 py-0.5 text-[11px] font-medium leading-none bg-text text-background">
+                {t("settings.history.edited")}
+                <button
+                  type="button"
+                  onClick={handleDiscardEdit}
+                  disabled={marking}
+                  aria-label={t("settings.history.discardEdit")}
+                  title={t("settings.history.discardEdit")}
+                  className="p-0.5 rounded-sm cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <X width={11} height={11} strokeWidth={2.5} />
+                </button>
+              </span>
+              <p className="text-sm text-ink-2 select-text cursor-text whitespace-pre-wrap break-words min-w-0">
+                {savedEdit}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       <AudioPlayer onLoadRequest={handleLoadAudio} className="w-full" />
     </div>

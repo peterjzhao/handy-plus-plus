@@ -19,6 +19,7 @@ use tauri_specta::Event;
 use crate::actions::process_transcription_output;
 use crate::audio_toolkit::{decode_audio_file, read_wav_samples, save_wav_file};
 use crate::managers::history::{HistoryEntry, HistoryManager};
+use crate::managers::transcription::context::{ContextInput, ContextRecord, ContextSource};
 use crate::managers::transcription::{
     panic_payload_message, ChunkControl, Transcription, TranscriptionManager,
 };
@@ -308,6 +309,7 @@ impl TranscriptionJobManager {
         if samples.is_empty() {
             return Err(anyhow!("Recording has no audio samples"));
         }
+        let samples = gate_for_retry(&self.app, samples);
 
         let control = Control {
             manager: self,
@@ -315,7 +317,18 @@ impl TranscriptionJobManager {
             cancelled,
             percent: Cell::new(0),
         };
-        let Some(Transcription { text, language }) = tm.transcribe_in_chunks(samples, &control)?
+        // A retried dictation runs with the screen context it had, so its
+        // words come out as they did the first time.
+        let source = retry_context(
+            entry.context_json.as_deref(),
+            &crate::settings::get_settings(&self.app),
+        );
+        let Some(Transcription {
+            text,
+            language,
+            raw_text,
+            context,
+        }) = tm.transcribe_in_chunks(samples, &control, &source)?
         else {
             return Ok(JobEnd::Cancelled);
         };
@@ -330,6 +343,10 @@ impl TranscriptionJobManager {
             &self.app,
             &text,
             entry.post_process_requested,
+            &context
+                .as_ref()
+                .map(|record| record.context.clone())
+                .unwrap_or_default(),
         ));
         // Post-processing can take a while; a cancel during it still wins.
         if cancelled.load(Ordering::Acquire) {
@@ -342,10 +359,59 @@ impl TranscriptionJobManager {
             processed.post_processed_text,
             processed.post_process_prompt,
             language,
+            raw_text,
+            // Only a row that kept its context gets the new one.
+            entry
+                .context_json
+                .as_ref()
+                .and(context.as_ref())
+                .and_then(|record| serde_json::to_string(record).ok()),
         )?;
         Ok(JobEnd::Finished {
             post_process_failed,
         })
+    }
+}
+
+/// The context a re-transcription of a row runs with: the screen context
+/// stored with it, if any, turned into engine input the way a dictation's is.
+/// A saved dictation is its whole recording; the model heard it gated and
+/// lifted, so a retry runs it through the same gate and gain. A recording
+/// the gate now finds no speech in (one saved before the gate changed) is
+/// transcribed whole, as before.
+pub(crate) fn gate_for_retry(app: &AppHandle, samples: Vec<f32>) -> Vec<f32> {
+    let settings = crate::settings::get_settings(app);
+    if !settings.vad_enabled {
+        return samples;
+    }
+    match crate::managers::audio::gate_saved_recording(settings.vad_backend, app, &samples) {
+        Ok(gated) if !gated.samples.is_empty() => gated.samples,
+        Ok(_) => {
+            info!("Retry: the gate found no speech; transcribing the whole recording");
+            samples
+        }
+        Err(e) => {
+            warn!("Retry: could not gate the recording ({e}); transcribing it whole");
+            samples
+        }
+    }
+}
+
+fn retry_context(
+    context_json: Option<&str>,
+    settings: &crate::settings::AppSettings,
+) -> ContextSource {
+    match context_json.map(serde_json::from_str::<ContextRecord>) {
+        Some(Ok(record)) => ContextSource::Fixed(Box::new(ContextInput {
+            context: record.context,
+            include_prose: settings.context_prose,
+            ..Default::default()
+        })),
+        Some(Err(e)) => {
+            warn!("A history row's stored context does not parse ({e}); retrying without it");
+            ContextSource::None
+        }
+        None => ContextSource::None,
     }
 }
 

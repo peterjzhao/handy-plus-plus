@@ -1,0 +1,166 @@
+{
+ "source": "docs/handy-plus/rewrite-samples.md via eval/tests/fixture_data.py (invented term lists); pairs 1 to 3 (his own words) removed",
+ "prompt_ids": [
+  4,
+  6,
+  8,
+  10,
+  11,
+  12,
+  13,
+  14,
+  17,
+  18,
+  20,
+  21,
+  22,
+  24,
+  26,
+  28,
+  29,
+  31
+ ],
+ "category": {
+  "4": "agent",
+  "5": "agent",
+  "6": "agent",
+  "7": "agent",
+  "8": "agent",
+  "9": "agent",
+  "10": "agent",
+  "11": "agent",
+  "12": "agent",
+  "13": "agent",
+  "14": "message",
+  "15": "message",
+  "16": "message",
+  "17": "message",
+  "18": "clean",
+  "19": "clean",
+  "20": "clean",
+  "21": "clean",
+  "22": "uncertain",
+  "23": "uncertain",
+  "24": "literal",
+  "25": "literal",
+  "26": "mandarin",
+  "27": "mandarin",
+  "28": "mandarin",
+  "29": "mandarin",
+  "30": "mandarin",
+  "31": "mandarin",
+  "32": "nothing"
+ },
+ "items": [
+  {
+   "id": 5,
+   "category": "agent",
+   "verbatim": "okay so the test is failing again, I think it's the clipboard one, the one with the one second timeout, can you just like run it by itself and see if it passes, and if it does then just, you know, leave it alone",
+   "terms": [
+    "clipboard"
+   ],
+   "approved": "A test is failing again. I think it's the clipboard one with the 1-second timeout. Run it on its own, and if it passes, leave it alone.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 7,
+   "category": "agent",
+   "verbatim": "can you check why the build is taking so long, like it used to take, I don't know, two minutes and now it's taking like ten",
+   "terms": [],
+   "approved": "Check why the build is so slow. It used to take about 2 minutes and now takes about 10.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 9,
+   "category": "agent",
+   "verbatim": "wait before you do that can you show me what the diff looks like, I want to see it first",
+   "terms": [],
+   "approved": "Before you do that, show me the diff.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 15,
+   "category": "message",
+   "verbatim": "yeah so I'm gonna be like ten minutes late to the meeting, can you guys just start without me",
+   "terms": [],
+   "approved": "I'll be about 10 minutes late to the meeting. Start without me.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 16,
+   "category": "message",
+   "verbatim": "thanks for sending that over, I looked at it and I think it mostly looks good, the only thing is the, um, the pricing section, I feel like that's a little confusing",
+   "terms": [],
+   "approved": "Thanks for sending that. It mostly looks good; the only issue is the pricing section, which is a little confusing.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 19,
+   "category": "clean",
+   "verbatim": "What's the word error rate on the held-out set?",
+   "terms": [],
+   "approved": "What's the word error rate on the held-out set?",
+   "language": "en",
+   "clean": true
+  },
+  {
+   "id": 23,
+   "category": "uncertain",
+   "verbatim": "should we use TEN VAD or just stick with Silero, I honestly don't know",
+   "terms": [
+    "TEN VAD",
+    "Silero"
+   ],
+   "approved": "Should we use TEN VAD or stick with Silero? I don't know.",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 25,
+   "category": "literal",
+   "verbatim": "the commit message should be, quote, fix colon handle empty recordings, end quote",
+   "terms": [],
+   "approved": "The commit message should be \"fix: handle empty recordings\".",
+   "language": "en",
+   "clean": false
+  },
+  {
+   "id": 27,
+   "category": "mandarin",
+   "verbatim": "帮我看一下这个报错，就是它一直说找不到模型，然后我也不知道为什么",
+   "terms": [],
+   "approved": "帮我看一下这个报错：它一直说找不到模型，我不知道为什么。",
+   "language": "zh",
+   "clean": false
+  },
+  {
+   "id": 30,
+   "category": "mandarin",
+   "verbatim": "这个 model 的 latency 有点高，大概要两秒，我们能不能试一下那个 Q4 的 quantization",
+   "terms": [
+    "Q4",
+    "Q8_0",
+    "latency"
+   ],
+   "approved": "这个 model 的 latency 有点高，大概两秒。能不能试一下 Q4 的 quantization？",
+   "language": "zh",
+   "clean": false
+  },
+  {
+   "id": 32,
+   "category": "nothing",
+   "verbatim": "",
+   "terms": [
+    "Jev"
+   ],
+   "approved": "",
+   "language": "en",
+   "clean": false
+  }
+ ]
+}

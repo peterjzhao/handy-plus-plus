@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Tajvani mandarinra optimalizálva. Támogatja a nyelvek közti váltást."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Diktálásra hangolva"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Előzmények",
         "experimental": "Kísérleti"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Kísérleti funkciók",
         "description": "A még fejlesztés alatt álló kísérleti funkciók engedélyezése."
@@ -523,7 +538,8 @@
           "description": "Hol jelenjen meg a lebegő jelző a képernyőn felvétel és átírás közben.",
           "options": {
             "bottom": "Alul",
-            "top": "Felül"
+            "top": "Felül",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Több megjelenítése",
       "showLess": "Kevesebb megjelenítése",
       "dropTitle": "Engedd el az átíráshoz",
-      "dropDescription": "Megjelenik az Előzményekben."
+      "dropDescription": "Megjelenik az Előzményekben.",
+      "edit": "Szöveg javítása",
+      "markRight": "Megjelölés helyesként",
+      "unmarkRight": "Jelölés törlése",
+      "saveCorrection": "Mentés",
+      "cancelEdit": "Mégse",
+      "correctionError": "A javítást nem sikerült menteni.",
+      "reviewError": "A bejegyzést nem sikerült frissíteni.",
+      "retranscribeReviewed": "Az újraátíráshoz töröld a jelölést",
+      "retranscribeCorrected": "Javított bejegyzés nem írható át újra",
+      "nothingSaid": "Nem hangzott el semmi",
+      "edited": "Szerkesztve",
+      "acceptEdit": "Szerkesztés elfogadása",
+      "discardEdit": "Szerkesztés elvetése"
     },
     "debug": {
       "title": "Hibakeresés",
@@ -946,8 +975,10 @@
     "microphoneSilent": "A mikrofonod csak csendet küldött. Ellenőrizd, hogy nincs-e némítva, vagy válassz másik mikrofont a Beállításokban.",
     "recordingFailedTitle": "A felvétel indítása sikertelen",
     "modelLoadFailed": "A Handy nem tudta betölteni ezt a modellt. Próbáld újra, vagy válassz másikat.",
+    "modelLoadFailedOneModel": "A Handy nem tudta betölteni a beszédmodellt. Próbáld újra, vagy töltsd le újra a Beállítások > Modellek részben.",
     "modelLoadFailedTitle": "A modell betöltése sikertelen",
     "noModelSelected": "Tölts le vagy válassz modellt a Beállítások > Modellek részben.",
+    "noModelSelectedOneModel": "Töltsd le a beszédmodellt a Beállítások > Modellek részben.",
     "noModelSelectedTitle": "Nincs kiválasztott modell",
     "modelDownloadFailed": "A letöltés sikertelen",
     "pasteFailedTitle": "A szöveg beillesztése sikertelen",

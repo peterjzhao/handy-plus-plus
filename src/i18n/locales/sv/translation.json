@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimerad för taiwanesisk mandarin. Stöd för kodväxling."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Anpassad för diktering"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historik",
         "experimental": "Experimentellt"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Experimentella funktioner",
         "description": "Aktivera experimentella funktioner som fortfarande är under utveckling."
@@ -523,7 +538,8 @@
           "description": "Visa visuell återkoppling under inspelning och transkription. På Linux rekommenderas 'Ingen'.",
           "options": {
             "bottom": "Nederst",
-            "top": "Överst"
+            "top": "Överst",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Visa mer",
       "showLess": "Visa mindre",
       "dropTitle": "Släpp för att transkribera",
-      "dropDescription": "Den visas i historiken."
+      "dropDescription": "Den visas i historiken.",
+      "edit": "Rätta texten",
+      "markRight": "Markera som rätt",
+      "unmarkRight": "Ta bort markering",
+      "saveCorrection": "Spara",
+      "cancelEdit": "Avbryt",
+      "correctionError": "Det gick inte att spara rättelsen.",
+      "reviewError": "Det gick inte att uppdatera posten.",
+      "retranscribeReviewed": "Ta bort markeringen för att transkribera igen",
+      "retranscribeCorrected": "Rättade poster kan inte transkriberas igen",
+      "nothingSaid": "Inget sagt",
+      "edited": "Redigerad",
+      "acceptEdit": "Godkänn redigering",
+      "discardEdit": "Släng redigering"
     },
     "debug": {
       "title": "Felsökning",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Mikrofonen skickade bara tystnad. Kontrollera att den inte är avstängd, eller välj en annan mikrofon under Inställningar.",
     "recordingFailedTitle": "Inspelningen kunde inte starta",
     "modelLoadFailed": "Handy kunde inte läsa in den här modellen. Försök igen eller välj en annan.",
+    "modelLoadFailedOneModel": "Handy kunde inte läsa in talmodellen. Försök igen eller ladda ned den på nytt under Inställningar > Modeller.",
     "modelLoadFailedTitle": "Misslyckades med att ladda modell",
     "noModelSelected": "Ladda ned eller välj en modell under Inställningar > Modeller.",
+    "noModelSelectedOneModel": "Ladda ned talmodellen under Inställningar > Modeller.",
     "noModelSelectedTitle": "Ingen modell vald",
     "modelDownloadFailed": "Nedladdningen misslyckades",
     "pasteFailedTitle": "Det gick inte att klistra in texten",

@@ -1,4 +1,5 @@
 use crate::input::{self, EnigoState};
+use crate::paste_fit;
 #[cfg(target_os = "linux")]
 use crate::settings::TypingTool;
 use crate::settings::{get_settings, AppSettings, AutoSubmitKey, ClipboardHandling, PasteMethod};
@@ -899,7 +900,13 @@ fn sends_keys(paste_method: PasteMethod) -> bool {
 
 /// Pastes `text` into the focused app. Call from a worker thread, never the main
 /// thread: it sleeps between steps (input injection hops via `with_enigo`).
-pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String> {
+/// With `fit`, spaces are first added around it to suit the focused field
+/// (see [`fit_to_field`]).
+pub fn paste(
+    text: String,
+    app_handle: AppHandle,
+    fit: Option<PasteFit>,
+) -> Result<PasteOutcome, String> {
     let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let settings = get_settings(&app_handle);
 
@@ -908,7 +915,7 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String
     // paste still runs as usual; only what Handy reports changes.
     let blocked =
         sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated();
-    let result = paste_as_configured(text, app_handle, settings);
+    let result = paste_as_configured(text, app_handle, settings, fit.as_ref());
     if !blocked {
         return result.map(|()| PasteOutcome::Pasted);
     }
@@ -918,21 +925,98 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String
     Ok(PasteOutcome::Blocked)
 }
 
+/// Handy++: the app (bundle id) and window title the dictation's screen
+/// capture read at the key press, for fitting the paste to the field.
+#[derive(Debug, Clone, Default)]
+pub struct PasteFit {
+    pub app: Option<String>,
+    pub window_title: Option<String>,
+}
+
+/// Longest the field read before a paste may take. Past it, or when the
+/// field cannot be read, the paste goes ahead exactly as before.
+const FIT_READ_DEADLINE: Duration = Duration::from_millis(80);
+/// UTF-16 units read before and after the caret.
+const FIT_BEFORE_UNITS: usize = paste_fit::READ_BEFORE_UNITS;
+const FIT_AFTER_UNITS: usize = 40;
+
+/// The focused field around the caret, when `fit` is given, the paste sends
+/// keys and the field can be read in time.
+fn read_field(
+    settings: &AppSettings,
+    fit: Option<&PasteFit>,
+) -> Option<crate::context::collector::AroundCaret> {
+    let fit = fit.filter(|_| sends_keys(settings.paste_method))?;
+    let started = std::time::Instant::now();
+    // Accepted race: a reliable paste settles asynchronously, so a dictation
+    // right after one may read the field before the previous text is in.
+    let around = crate::context::collector::read_around_caret(
+        &settings.context_excluded_apps,
+        fit.app
+            .as_deref()
+            .map(|app| (app, fit.window_title.as_deref())),
+        FIT_READ_DEADLINE,
+        FIT_BEFORE_UNITS,
+        FIT_AFTER_UNITS,
+    );
+    match &around {
+        Some(a) => log::debug!(
+            "paste fit: read in {} ms ({} chars before, {} after)",
+            started.elapsed().as_millis(),
+            a.before.chars().count(),
+            a.after.chars().count()
+        ),
+        None => log::debug!(
+            "paste fit: field not read in {} ms; pasting as before",
+            started.elapsed().as_millis()
+        ),
+    }
+    around
+}
+
+/// The text to paste, with spaces added to suit `around` when the field was
+/// read, and the text "copy to clipboard" keeps: the dictation as the model
+/// wrote it plus the setting's trailing space, as before fitting existed.
+fn paste_and_keep(
+    model_text: &str,
+    around: Option<&crate::context::collector::AroundCaret>,
+    append_trailing_space: bool,
+) -> (String, String) {
+    let kept = paste_fit::unfitted(model_text, append_trailing_space);
+    let Some(around) = around else {
+        return (kept.text.clone(), kept.text);
+    };
+    let fitted = paste_fit::fit(
+        model_text,
+        paste_fit::Around {
+            before: &around.before,
+            after: &around.after,
+        },
+        append_trailing_space,
+    );
+    log::debug!(
+        "paste fit: space before {}, after {}",
+        fitted.space_before,
+        fitted.space_after
+    );
+    (fitted.text, kept.text)
+}
+
 fn paste_as_configured(
-    text: String,
+    model_text: String,
     app_handle: AppHandle,
     settings: AppSettings,
+    fit: Option<&PasteFit>,
 ) -> Result<(), String> {
     let paste_method = settings.paste_method;
     let paste_delay_ms = settings.paste_delay_ms;
     let paste_delay_after_ms = settings.paste_delay_after_ms;
 
-    // Append trailing space if setting is enabled
-    let text = if settings.append_trailing_space {
-        format!("{} ", text)
-    } else {
-        text
-    };
+    let (text, kept) = paste_and_keep(
+        &model_text,
+        read_field(&settings, fit).as_ref(),
+        settings.append_trailing_space,
+    );
 
     info!(
         "Using paste method: {:?}, delay before: {}ms, delay after: {}ms",
@@ -962,11 +1046,11 @@ fn paste_as_configured(
             if settings.reliable_paste {
                 // Runs entirely on the main thread, as it requires.
                 let (text, app) = (text.clone(), app_handle.clone());
-                let (auto_submit, auto_submit_key, clipboard_handling) = (
-                    settings.auto_submit,
-                    settings.auto_submit_key,
-                    settings.clipboard_handling,
-                );
+                let keep_on_clipboard = (settings.clipboard_handling
+                    == ClipboardHandling::CopyToClipboard)
+                    .then(|| kept.clone());
+                let (auto_submit, auto_submit_key) =
+                    (settings.auto_submit, settings.auto_submit_key);
                 let reliable_result = with_enigo(&app_handle, move |enigo| {
                     crate::paste_tx::try_reliable_paste(
                         &text,
@@ -975,7 +1059,7 @@ fn paste_as_configured(
                         enigo,
                         auto_submit,
                         auto_submit_key,
-                        clipboard_handling,
+                        keep_on_clipboard.as_deref(),
                     )
                 });
                 match reliable_result {
@@ -1015,7 +1099,7 @@ fn paste_as_configured(
 
     // After pasting, optionally copy to clipboard based on settings
     if settings.clipboard_handling == ClipboardHandling::CopyToClipboard {
-        write_text_to_clipboard(&app_handle, &text)?;
+        write_text_to_clipboard(&app_handle, &kept)?;
     }
 
     Ok(())
@@ -1118,6 +1202,27 @@ e.g. 28:1 28:0 means pressing on the Enter button on a standard US keyboard.
         assert_eq!(
             dotool_type_script("first line\nkey super+l\r\nclick left\n"),
             "type first line\nkey enter\ntype key super+l\nkey enter\ntype click left\nkey enter\n"
+        );
+    }
+
+    #[test]
+    fn copy_to_clipboard_keeps_the_dictation_not_the_fitted_spaces() {
+        let around = crate::context::collector::AroundCaret {
+            before: "First one.".into(),
+            after: "World".into(),
+        };
+        assert_eq!(
+            paste_and_keep("Second one.", Some(&around), false),
+            (" Second one. ".to_string(), "Second one.".to_string())
+        );
+        assert_eq!(
+            paste_and_keep("Second one.", Some(&around), true),
+            (" Second one. ".to_string(), "Second one. ".to_string())
+        );
+        // Unread field: both as before.
+        assert_eq!(
+            paste_and_keep("Hi.", None, true),
+            ("Hi. ".to_string(), "Hi. ".to_string())
         );
     }
 

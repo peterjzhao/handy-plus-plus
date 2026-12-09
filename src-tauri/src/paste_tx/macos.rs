@@ -27,7 +27,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use super::{evaluate, send_chord, TxState, WaitDecision};
 use crate::clipboard::send_return_key;
 use crate::input::EnigoState;
-use crate::settings::{AutoSubmitKey, ClipboardHandling, PasteMethod};
+use crate::settings::{AutoSubmitKey, PasteMethod};
 
 /// Concealment marker types declared alongside the text so that well-behaved
 /// third-party clipboard managers (Maccy, Paste, ...) skip the transcript.
@@ -105,7 +105,7 @@ struct MacPending {
     /// re-writing the transcript as plain text (without the concealment
     /// markers), so clipboard managers record it and it outlives the promise.
     preserve_transcript: bool,
-    /// The transcript, for the `preserve_transcript` re-write at settle time.
+    /// The text for the `preserve_transcript` re-write at settle time.
     transcript: String,
     settled: bool,
 }
@@ -260,7 +260,7 @@ pub(super) fn run(
     enigo: &mut enigo::Enigo,
     auto_submit: bool,
     auto_submit_key: AutoSubmitKey,
-    clipboard_handling: ClipboardHandling,
+    keep_on_clipboard: Option<&str>,
 ) -> Result<(), String> {
     // Settle any previous transaction first so the snapshot below captures the
     // user's original clipboard, not the previous transcript.
@@ -323,8 +323,8 @@ pub(super) fn run(
         provider: Some(provider),
         auto_submit,
         auto_submit_key,
-        preserve_transcript: clipboard_handling == ClipboardHandling::CopyToClipboard,
-        transcript: text.to_string(),
+        preserve_transcript: keep_on_clipboard.is_some(),
+        transcript: keep_on_clipboard.unwrap_or(text).to_string(),
         settled: false,
     }));
     if let Ok(mut slot) = PENDING.lock() {

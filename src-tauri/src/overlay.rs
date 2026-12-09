@@ -104,7 +104,9 @@ const OVERLAY_BOTTOM_OFFSET: f64 = 40.0;
 #[cfg(target_os = "linux")]
 fn configure_layer_shell_position(gtk_window: &gtk::ApplicationWindow, position: OverlayPosition) {
     let (edge, opposite_edge, margin) = match position {
-        OverlayPosition::Top => (Edge::Top, Edge::Bottom, OVERLAY_TOP_OFFSET),
+        OverlayPosition::Top | OverlayPosition::Notch => {
+            (Edge::Top, Edge::Bottom, OVERLAY_TOP_OFFSET)
+        }
         OverlayPosition::Bottom => (Edge::Bottom, Edge::Top, OVERLAY_BOTTOM_OFFSET),
     };
 
@@ -252,6 +254,131 @@ fn is_mouse_within_monitor(
         && mouse_y < (monitor_y + monitor_height as i32)
 }
 
+/// A rectangle in logical points, top-left origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// The camera housing the overlay attaches to, sent to the overlay page so it
+/// can draw the shape growing out of it. Logical points.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+struct NotchShape {
+    width: f64,
+    height: f64,
+}
+
+/// Where the overlay window goes and, when it's attached, the notch it grows from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OverlayFrame {
+    window: Rect,
+    notch: Option<NotchShape>,
+}
+
+/// The overlay window attached to a screen's notch: flush with the screen's top
+/// edge, centred on the notch, as tall as the notch plus `content_height` and at
+/// least as wide as both. `None` when the screen has no notch.
+///
+/// `safe_area_top` is `NSScreen.safeAreaInsets.top`; the auxiliary areas are
+/// `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`, the menu bar either side of
+/// the notch. Only their widths are used, so their coordinate space doesn't
+/// matter. Without them the notch is taken to be centred and no wider than the
+/// content, which still keeps the content below it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn notch_overlay_frame(
+    screen: Rect,
+    safe_area_top: f64,
+    aux_left: Option<Rect>,
+    aux_right: Option<Rect>,
+    content_width: f64,
+    content_height: f64,
+) -> Option<OverlayFrame> {
+    if !safe_area_top.is_finite() || safe_area_top <= 0.0 {
+        return None;
+    }
+    let usable = |area: Option<Rect>| area.filter(|a| a.width > 0.0).map(|a| a.width);
+    let (left, right) = match (usable(aux_left), usable(aux_right)) {
+        (Some(left), Some(right)) if left + right < screen.width => {
+            (screen.x + left, screen.x + screen.width - right)
+        }
+        _ => {
+            let centre = screen.x + screen.width / 2.0;
+            (centre, centre)
+        }
+    };
+    let notch_width = right - left;
+    let width = notch_width.max(content_width).min(screen.width);
+    let x = ((left + right) / 2.0 - width / 2.0).clamp(screen.x, screen.x + screen.width - width);
+    Some(OverlayFrame {
+        window: Rect {
+            x,
+            y: screen.y,
+            width,
+            height: safe_area_top + content_height,
+        },
+        notch: Some(NotchShape {
+            width: notch_width,
+            height: safe_area_top,
+        }),
+    })
+}
+
+/// The overlay frame for `Notch` on `monitor`, from the matching NSScreen.
+/// `None` when the screen has no notch, or on macOS before 12. Main thread only.
+#[cfg(target_os = "macos")]
+fn macos_notch_frame(
+    monitor: &tauri::Monitor,
+    content_width: f64,
+    content_height: f64,
+) -> Option<OverlayFrame> {
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::sel;
+    use objc2_app_kit::NSScreen;
+    use objc2_foundation::MainThreadMarker;
+
+    let mtm = MainThreadMarker::new()?;
+    let scale = monitor.scale_factor();
+    let screen_rect = Rect {
+        x: monitor.position().x as f64 / scale,
+        y: monitor.position().y as f64 / scale,
+        width: monitor.size().width as f64 / scale,
+        height: monitor.size().height as f64 / scale,
+    };
+
+    // Tauri's monitors use a top-left origin at the primary screen's corner;
+    // AppKit's frames are bottom-left, flipped against the primary screen.
+    let screens = NSScreen::screens(mtm);
+    let primary_height = screens.firstObject()?.frame().size.height;
+    let screen = screens.iter().find(|screen| {
+        let frame = screen.frame();
+        let top = primary_height - (frame.origin.y + frame.size.height);
+        (frame.origin.x - screen_rect.x).abs() < 1.0
+            && (top - screen_rect.y).abs() < 1.0
+            && (frame.size.width - screen_rect.width).abs() < 1.0
+    })?;
+    if !screen.respondsToSelector(sel!(auxiliaryTopLeftArea)) {
+        return None;
+    }
+
+    let to_rect = |r: objc2_foundation::NSRect| Rect {
+        x: r.origin.x,
+        y: r.origin.y,
+        width: r.size.width,
+        height: r.size.height,
+    };
+    notch_overlay_frame(
+        screen_rect,
+        screen.safeAreaInsets().top,
+        Some(to_rect(screen.auxiliaryTopLeftArea())),
+        Some(to_rect(screen.auxiliaryTopRightArea())),
+        content_width,
+        content_height,
+    )
+}
+
 /// Returns overlay position in logical coordinates (points on macOS).
 ///
 /// The Bottom anchor uses the macOS work area (visibleFrame) so the overlay
@@ -270,6 +397,17 @@ fn calculate_overlay_position(
     width: f64,
     height: f64,
 ) -> Option<(f64, f64)> {
+    calculate_overlay_frame(app_handle, width, height).map(|frame| (frame.window.x, frame.window.y))
+}
+
+/// The overlay window's rectangle for content of `width` x `height`. `Notch` on
+/// a screen with a notch attaches to it, which makes the window taller; with no
+/// notch it's placed like `Top`.
+fn calculate_overlay_frame(
+    app_handle: &AppHandle,
+    width: f64,
+    height: f64,
+) -> Option<OverlayFrame> {
     let monitor = get_monitor_with_cursor(app_handle)?;
     let scale = monitor.scale_factor();
     let monitor_x = monitor.position().x as f64 / scale;
@@ -278,9 +416,16 @@ fn calculate_overlay_position(
 
     let settings = settings::get_settings(app_handle);
 
+    #[cfg(target_os = "macos")]
+    if settings.overlay_position == OverlayPosition::Notch {
+        if let Some(frame) = macos_notch_frame(&monitor, width, height) {
+            return Some(frame);
+        }
+    }
+
     let x = monitor_x + (monitor_width - width) / 2.0;
     let y = match settings.overlay_position {
-        OverlayPosition::Top => monitor_y + OVERLAY_TOP_OFFSET,
+        OverlayPosition::Top | OverlayPosition::Notch => monitor_y + OVERLAY_TOP_OFFSET,
         OverlayPosition::Bottom => {
             // work_area.position shares monitor.position's global coordinate
             // space, so no monitor offset is added.
@@ -296,20 +441,53 @@ fn calculate_overlay_position(
         }
     };
 
-    Some((x, y))
+    Some(OverlayFrame {
+        window: Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+        notch: None,
+    })
 }
 
-/// Current overlay window size in logical units (points), for repositioning
-/// without assuming a fixed size (compact vs. streaming).
+/// Moves and sizes the overlay for content of `width` x `height`, and tells the
+/// page whether it's attached to a notch. Not used on Windows or Linux layer shell.
 #[cfg(not(target_os = "windows"))]
-fn current_overlay_logical_size(window: &tauri::webview::WebviewWindow) -> Option<(f64, f64)> {
-    let size = window.inner_size().ok()?;
-    let scale = window.scale_factor().ok()?;
-    Some((size.width as f64 / scale, size.height as f64 / scale))
+fn place_overlay(
+    app_handle: &AppHandle,
+    overlay_window: &tauri::webview::WebviewWindow,
+    width: f64,
+    height: f64,
+) {
+    let frame = calculate_overlay_frame(app_handle, width, height);
+    let window = frame.map(|f| f.window).unwrap_or(Rect {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    });
+    let _ = overlay_window.set_size(tauri::Size::Logical(tauri::LogicalSize {
+        width: window.width,
+        height: window.height,
+    }));
+    if frame.is_some() {
+        let _ = overlay_window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+            x: window.x,
+            y: window.y,
+        }));
+    }
+    let _ = app_handle.emit_to(
+        "recording_overlay",
+        "overlay-notch",
+        frame.and_then(|f| f.notch),
+    );
 }
 
-#[cfg(target_os = "windows")]
-static WINDOWS_OVERLAY_IS_STREAMING: AtomicBool = AtomicBool::new(false);
+/// Whether the overlay was last sized for the streaming layout, so a position
+/// change can size the window again without knowing the state.
+static OVERLAY_IS_STREAMING: AtomicBool = AtomicBool::new(false);
 
 /// Windows accessibility text size (Settings > Accessibility > Text size), a
 /// separate axis from display scaling that WebView2 applies as a document zoom.
@@ -343,7 +521,7 @@ fn windows_overlay_bounds(
     let x = (monitor_position.x as f64 + (monitor_size.width as f64 - width as f64) / 2.0).round()
         as i32;
     let y = match overlay_position {
-        OverlayPosition::Top => {
+        OverlayPosition::Top | OverlayPosition::Notch => {
             (monitor_position.y as f64 + OVERLAY_TOP_OFFSET * scale).round() as i32
         }
         OverlayPosition::Bottom => (monitor_position.y as f64 + monitor_size.height as f64
@@ -573,25 +751,15 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
         let shown_with_layer_shell = false;
 
         if !shown_with_layer_shell {
-            let size_started = std::time::Instant::now();
-            #[cfg(not(target_os = "windows"))]
-            let _ =
-                overlay_window.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
-            #[cfg(target_os = "windows")]
-            WINDOWS_OVERLAY_IS_STREAMING.store(is_live_state(state), Ordering::Relaxed);
-            let size_elapsed = size_started.elapsed();
+            OVERLAY_IS_STREAMING.store(is_live_state(state), Ordering::Relaxed);
 
             let pos_started = std::time::Instant::now();
             #[cfg(not(target_os = "windows"))]
-            let set_pos_elapsed =
-                if let Some((x, y)) = calculate_overlay_position(app_handle, width, height) {
-                    let set_pos_started = std::time::Instant::now();
-                    let _ = overlay_window
-                        .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
-                    set_pos_started.elapsed()
-                } else {
-                    std::time::Duration::ZERO
-                };
+            let set_pos_elapsed = {
+                let set_pos_started = std::time::Instant::now();
+                place_overlay(app_handle, &overlay_window, width, height);
+                set_pos_started.elapsed()
+            };
             #[cfg(target_os = "windows")]
             let set_pos_elapsed = {
                 let set_pos_started = std::time::Instant::now();
@@ -620,9 +788,8 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             }
 
             log::debug!(
-                "overlay '{}': set_size={:?} pos_calc={:?} set_pos={:?} show={:?}",
+                "overlay '{}': pos_calc={:?} place={:?} show={:?}",
                 state,
-                size_elapsed,
                 pos_calc_elapsed,
                 set_pos_elapsed,
                 show_elapsed
@@ -731,30 +898,22 @@ fn update_overlay_position_on_main(app_handle: &AppHandle) {
             return;
         }
 
+        // Size for the layout last shown (compact or streaming); Notch changes
+        // the window's height, so the size is set again along with the position.
+        let state = if OVERLAY_IS_STREAMING.load(Ordering::Relaxed) {
+            "streaming"
+        } else {
+            "recording"
+        };
+        let (width, height) = overlay_dimensions(state);
+
         #[cfg(target_os = "windows")]
-        {
-            let state = if WINDOWS_OVERLAY_IS_STREAMING.load(Ordering::Relaxed) {
-                "streaming"
-            } else {
-                "recording"
-            };
-            let (width, height) = overlay_dimensions(state);
-            if let Err(error) = place_windows_overlay(app_handle, &overlay_window, width, height) {
-                log::error!("Failed to update recording overlay position: {error}");
-            }
+        if let Err(error) = place_windows_overlay(app_handle, &overlay_window, width, height) {
+            log::error!("Failed to update recording overlay position: {error}");
         }
 
         #[cfg(not(target_os = "windows"))]
-        {
-            // Use the window's current size so centering stays correct whether the
-            // overlay is in compact or streaming layout.
-            let (width, height) = current_overlay_logical_size(&overlay_window)
-                .unwrap_or((OVERLAY_WIDTH, OVERLAY_HEIGHT));
-            if let Some((x, y)) = calculate_overlay_position(app_handle, width, height) {
-                let _ = overlay_window
-                    .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
-            }
-        }
+        place_overlay(app_handle, &overlay_window, width, height);
     }
 }
 
@@ -872,6 +1031,177 @@ mod tests {
                 overlay_dimensions(session)
             );
             assert_eq!(is_live_state(session), live);
+        }
+    }
+
+    // A 14-inch MacBook Pro: 1512 x 982 points, a 32-point notch 185 wide.
+    const LAPTOP: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1512.0,
+        height: 982.0,
+    };
+    const AUX_LEFT: Rect = Rect {
+        x: 0.0,
+        y: 950.0,
+        width: 663.5,
+        height: 32.0,
+    };
+    const AUX_RIGHT: Rect = Rect {
+        x: 848.5,
+        y: 950.0,
+        width: 663.5,
+        height: 32.0,
+    };
+
+    #[test]
+    fn a_screen_without_a_notch_gets_no_notch_frame() {
+        assert_eq!(
+            notch_overlay_frame(LAPTOP, 0.0, None, None, 266.0, 50.0),
+            None
+        );
+        assert_eq!(
+            notch_overlay_frame(
+                LAPTOP,
+                0.0,
+                Some(Rect {
+                    width: 0.0,
+                    ..AUX_LEFT
+                }),
+                Some(Rect {
+                    width: 0.0,
+                    ..AUX_RIGHT
+                }),
+                266.0,
+                50.0
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_overlay_hangs_from_the_notch_flush_with_the_top() {
+        let frame = notch_overlay_frame(
+            LAPTOP,
+            32.0,
+            Some(AUX_LEFT),
+            Some(AUX_RIGHT),
+            OVERLAY_WIDTH,
+            OVERLAY_HEIGHT,
+        )
+        .unwrap();
+        assert_eq!(
+            frame.notch,
+            Some(NotchShape {
+                width: 185.0,
+                height: 32.0
+            })
+        );
+        // Centred on the notch (centre 756), top at the screen's top edge, the
+        // content's height below the notch.
+        assert_eq!(
+            frame.window,
+            Rect {
+                x: 756.0 - OVERLAY_WIDTH / 2.0,
+                y: 0.0,
+                width: OVERLAY_WIDTH,
+                height: 32.0 + OVERLAY_HEIGHT,
+            }
+        );
+    }
+
+    #[test]
+    fn a_notch_wider_than_the_content_sets_the_width() {
+        let frame = notch_overlay_frame(
+            LAPTOP,
+            32.0,
+            Some(AUX_LEFT),
+            Some(AUX_RIGHT),
+            120.0,
+            OVERLAY_HEIGHT,
+        )
+        .unwrap();
+        assert_eq!(frame.window.width, 185.0);
+        assert_eq!(frame.window.x, 663.5);
+    }
+
+    #[test]
+    fn a_notice_wider_than_the_notch_widens_the_window_about_the_notch() {
+        // A secondary screen to the left, with an off-centre notch.
+        let screen = Rect {
+            x: -1728.0,
+            y: -100.0,
+            width: 1728.0,
+            height: 1117.0,
+        };
+        let left = Rect {
+            width: 700.0,
+            ..AUX_LEFT
+        };
+        let right = Rect {
+            width: 828.0,
+            ..AUX_RIGHT
+        };
+        let frame = notch_overlay_frame(
+            screen,
+            38.0,
+            Some(left),
+            Some(right),
+            OVERLAY_STREAM_WIDTH,
+            120.0,
+        )
+        .unwrap();
+        // Notch from -1028 to -828, centre -928.
+        assert_eq!(
+            frame.notch,
+            Some(NotchShape {
+                width: 200.0,
+                height: 38.0
+            })
+        );
+        assert_eq!(
+            frame.window,
+            Rect {
+                x: -928.0 - OVERLAY_STREAM_WIDTH / 2.0,
+                y: -100.0,
+                width: OVERLAY_STREAM_WIDTH,
+                height: 158.0,
+            }
+        );
+    }
+
+    #[test]
+    fn missing_auxiliary_areas_centre_the_overlay_below_the_safe_area() {
+        for (left, right) in [
+            (None, None),
+            (Some(AUX_LEFT), None),
+            (
+                Some(Rect {
+                    width: 0.0,
+                    ..AUX_LEFT
+                }),
+                Some(AUX_RIGHT),
+            ),
+        ] {
+            let frame =
+                notch_overlay_frame(LAPTOP, 32.0, left, right, OVERLAY_WIDTH, OVERLAY_HEIGHT)
+                    .unwrap();
+            assert_eq!(
+                frame.notch,
+                Some(NotchShape {
+                    width: 0.0,
+                    height: 32.0
+                })
+            );
+            assert_eq!(
+                frame.window,
+                Rect {
+                    x: 756.0 - OVERLAY_WIDTH / 2.0,
+                    y: 0.0,
+                    width: OVERLAY_WIDTH,
+                    height: 32.0 + OVERLAY_HEIGHT,
+                }
+            );
         }
     }
 

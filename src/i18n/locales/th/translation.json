@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "ปรับแต่งเพื่อภาษาจีนกลางไต้หวัน รองรับการพูดสลับภาษา"
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "ปรับแต่งสำหรับการพิมพ์ด้วยเสียง"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "ประวัติ",
         "experimental": "ฟีเจอร์ทดลอง"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "ฟีเจอร์ทดลอง",
         "description": "เปิดใช้ฟีเจอร์ทดลองที่ยังอยู่ในระหว่างการพัฒนา"
@@ -523,7 +538,8 @@
           "description": "ตำแหน่งที่แถบแสดงสถานะจะปรากฏบนหน้าจอระหว่างการบันทึกเสียงและการถอดเสียง",
           "options": {
             "bottom": "ด้านล่าง",
-            "top": "ด้านบน"
+            "top": "ด้านบน",
+            "notch": "รอยบาก"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "แสดงเพิ่มเติม",
       "showLess": "แสดงน้อยลง",
       "dropTitle": "วางเพื่อถอดเสียง",
-      "dropDescription": "รายการจะแสดงในประวัติ"
+      "dropDescription": "รายการจะแสดงในประวัติ",
+      "edit": "แก้ไขข้อความ",
+      "markRight": "ทำเครื่องหมายว่าถูกต้อง",
+      "unmarkRight": "เอาเครื่องหมายออก",
+      "saveCorrection": "บันทึก",
+      "cancelEdit": "ยกเลิก",
+      "correctionError": "บันทึกการแก้ไขไม่ได้",
+      "reviewError": "อัปเดตรายการไม่ได้",
+      "retranscribeReviewed": "เอาเครื่องหมายออกเพื่อถอดความใหม่",
+      "retranscribeCorrected": "รายการที่แก้ไขแล้วถอดความใหม่ไม่ได้",
+      "nothingSaid": "ไม่ได้พูดอะไร",
+      "edited": "แก้ไขแล้ว",
+      "acceptEdit": "ยอมรับการแก้ไข",
+      "discardEdit": "ทิ้งการแก้ไข"
     },
     "debug": {
       "title": "ดีบัก",
@@ -946,8 +975,10 @@
     "microphoneSilent": "ไมโครโฟนของคุณไม่มีเสียงส่งเข้ามา ตรวจสอบว่าไม่ได้ปิดเสียงไว้ หรือเลือกไมโครโฟนอื่นในการตั้งค่า",
     "recordingFailedTitle": "เริ่มการบันทึกเสียงไม่สำเร็จ",
     "modelLoadFailed": "Handy ไม่สามารถโหลดโมเดลนี้ได้ ลองอีกครั้งหรือเลือกโมเดลอื่น",
+    "modelLoadFailedOneModel": "Handy ไม่สามารถโหลดโมเดลเสียงพูดได้ ลองอีกครั้งหรือดาวน์โหลดใหม่ใน การตั้งค่า > โมเดล",
     "modelLoadFailedTitle": "โหลดโมเดลไม่สำเร็จ",
     "noModelSelected": "ดาวน์โหลดหรือเลือกโมเดลใน การตั้งค่า > โมเดล",
+    "noModelSelectedOneModel": "ดาวน์โหลดโมเดลเสียงพูดใน การตั้งค่า > โมเดล",
     "noModelSelectedTitle": "ยังไม่ได้เลือกโมเดล",
     "modelDownloadFailed": "ดาวน์โหลดไม่สำเร็จ",
     "pasteFailedTitle": "วางข้อความไม่สำเร็จ",

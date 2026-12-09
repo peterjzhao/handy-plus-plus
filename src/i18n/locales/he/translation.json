@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "מותאם למנדרינית טאיוואנית. תמיכה במעבר בין שפות."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "מכוונן להכתבה"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "היסטוריה",
         "experimental": "ניסיוני"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "תכונות ניסיוניות",
         "description": "הפעל תכונות ניסיוניות שעדיין נמצאות בפיתוח."
@@ -523,7 +538,8 @@
           "description": "הצג שכבת משוב חזותית בזמן הקלטה ותמלול. בלינוקס מומלץ לבחור 'ללא'.",
           "options": {
             "bottom": "למטה",
-            "top": "למעלה"
+            "top": "למעלה",
+            "notch": "חריץ"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "הצג עוד",
       "showLess": "הצג פחות",
       "dropTitle": "שחררו כדי לתמלל",
-      "dropDescription": "הוא יופיע בהיסטוריה."
+      "dropDescription": "הוא יופיע בהיסטוריה.",
+      "edit": "תיקון הטקסט",
+      "markRight": "סימון כנכון",
+      "unmarkRight": "ביטול הסימון",
+      "saveCorrection": "שמירה",
+      "cancelEdit": "ביטול",
+      "correctionError": "לא ניתן לשמור את התיקון.",
+      "reviewError": "לא ניתן לעדכן את הרשומה.",
+      "retranscribeReviewed": "בטלו את הסימון כדי לתמלל מחדש",
+      "retranscribeCorrected": "לא ניתן לתמלל מחדש רשומות מתוקנות",
+      "nothingSaid": "לא נאמר דבר",
+      "edited": "נערך",
+      "acceptEdit": "קבל את העריכה",
+      "discardEdit": "בטל את העריכה"
     },
     "debug": {
       "title": "ניפוי שגיאות",
@@ -946,8 +975,10 @@
     "microphoneSilent": "המיקרופון שלח רק שקט. ודאו שהוא לא מושתק, או בחרו מיקרופון אחר בהגדרות.",
     "recordingFailedTitle": "הפעלת ההקלטה נכשלה",
     "modelLoadFailed": "Handy לא הצליח לטעון את המודל הזה. נסו שוב או בחרו מודל אחר.",
+    "modelLoadFailedOneModel": "Handy לא הצליח לטעון את מודל הדיבור. נסו שוב או הורידו אותו מחדש בהגדרות > מודלים.",
     "modelLoadFailedTitle": "טעינת המודל נכשלה",
     "noModelSelected": "הורידו או בחרו מודל בהגדרות > מודלים.",
+    "noModelSelectedOneModel": "הורידו את מודל הדיבור בהגדרות > מודלים.",
     "noModelSelectedTitle": "לא נבחר מודל",
     "modelDownloadFailed": "ההורדה נכשלה",
     "pasteFailedTitle": "ההדבקה נכשלה",

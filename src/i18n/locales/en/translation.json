@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimized for Taiwanese Mandarin. Code-switching support."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Tuned for dictation"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "History",
         "experimental": "Experimental"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Experimental Features",
         "description": "Enable experimental features that are still in development."
@@ -523,7 +538,8 @@
           "description": "Where the overlay appears on screen during recording and transcription.",
           "options": {
             "bottom": "Bottom",
-            "top": "Top"
+            "top": "Top",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Show more",
       "showLess": "Show less",
       "dropTitle": "Drop to transcribe",
-      "dropDescription": "It'll show up in History."
+      "dropDescription": "It'll show up in History.",
+      "edit": "Correct the text",
+      "markRight": "Mark as right",
+      "unmarkRight": "Unmark as right",
+      "saveCorrection": "Save",
+      "cancelEdit": "Cancel",
+      "correctionError": "Couldn't save the correction.",
+      "reviewError": "Couldn't update the entry.",
+      "retranscribeReviewed": "Unmark it to re-transcribe",
+      "retranscribeCorrected": "Corrected entries can't be re-transcribed",
+      "nothingSaid": "Nothing said",
+      "edited": "Edited",
+      "acceptEdit": "Accept edit",
+      "discardEdit": "Discard edit"
     },
     "debug": {
       "title": "Debug",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different microphone in Settings.",
     "recordingFailedTitle": "Failed to Start Recording",
     "modelLoadFailed": "Handy couldn't load this model. Try again or choose a different one.",
+    "modelLoadFailedOneModel": "Handy couldn't load the speech model. Try again, or download it again in Settings > Models.",
     "modelLoadFailedTitle": "Failed to Load Model",
     "noModelSelected": "Download or select a model in Settings > Models.",
+    "noModelSelectedOneModel": "Download the speech model in Settings > Models.",
     "noModelSelectedTitle": "No Model Selected",
     "modelDownloadFailed": "Download failed",
     "pasteFailedTitle": "Failed to Paste Text",

@@ -1044,6 +1044,14 @@ mod tests {
             source_name: None,
             language: None,
             language_source: None,
+            context_json: None,
+            raw_text: None,
+            final_text: None,
+            corrected_text: None,
+            reviewed_at: None,
+            observed_text: None,
+            observed_at: None,
+            observed_verdict: None,
         }
     }
 

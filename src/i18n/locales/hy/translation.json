@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Օպտիմալացված է թայվանական մանդարինի համար։ Աջակցում է խոսքում լեզուների փոխարկմանը։"
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Հարմարեցված թելադրման համար"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Պատմություն",
         "experimental": "Փորձարարական"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Փորձարարական հնարավորություններ",
         "description": "Միացնել փորձարարական հնարավորությունները, որոնք դեռ մշակման փուլում են։"
@@ -523,7 +538,8 @@
           "description": "Վերադրվող պատուհանի դիրքն էկրանին՝ ձայնագրման և տառադարձման ընթացքում։",
           "options": {
             "bottom": "Ներքևում",
-            "top": "Վերևում"
+            "top": "Վերևում",
+            "notch": "Կտրվածք"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Ցույց տալ ավելին",
       "showLess": "Ցույց տալ ավելի քիչ",
       "dropTitle": "Բաց թողեք՝ տառադարձելու համար",
-      "dropDescription": "Այն կհայտնվի Պատմությունում։"
+      "dropDescription": "Այն կհայտնվի Պատմությունում։",
+      "edit": "Ուղղել տեքստը",
+      "markRight": "Նշել որպես ճիշտ",
+      "unmarkRight": "Հանել նշումը",
+      "saveCorrection": "Պահել",
+      "cancelEdit": "Չեղարկել",
+      "correctionError": "Չհաջողվեց պահել ուղղումը։",
+      "reviewError": "Չհաջողվեց թարմացնել գրառումը։",
+      "retranscribeReviewed": "Հանեք նշումը՝ նորից տառադարձելու համար",
+      "retranscribeCorrected": "Ուղղված գրառումները չեն կարող նորից տառադարձվել",
+      "nothingSaid": "Ոչինչ չի ասվել",
+      "edited": "Խմբագրված",
+      "acceptEdit": "Ընդունել խմբագրումը",
+      "discardEdit": "Չեղարկել խմբագրումը"
     },
     "debug": {
       "title": "Վրիպազերծում",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Ձեր խոսափողից միայն լռություն է ստացվել։ Ստուգեք, որ այն անձայնացված չէ, կամ Կարգավորումներում ընտրեք այլ խոսափող։",
     "recordingFailedTitle": "Ձայնագրումը չսկսվեց",
     "modelLoadFailed": "Handy-ն չկարողացավ բեռնել այս մոդելը։ Կրկին փորձեք կամ ընտրեք այլ մոդել։",
+    "modelLoadFailedOneModel": "Handy-ն չկարողացավ բեռնել խոսքի մոդելը։ Կրկին փորձեք կամ նորից ներբեռնեք այն Կարգավորումներ > Մոդելներ բաժնում։",
     "modelLoadFailedTitle": "Մոդելը չբեռնվեց",
     "noModelSelected": "Ներբեռնեք կամ ընտրեք մոդել Կարգավորումներ > Մոդելներ բաժնում։",
+    "noModelSelectedOneModel": "Ներբեռնեք խոսքի մոդելը Կարգավորումներ > Մոդելներ բաժնում։",
     "noModelSelectedTitle": "Մոդել ընտրված չէ",
     "modelDownloadFailed": "Ներբեռնումը ձախողվեց",
     "pasteFailedTitle": "Տեքստը չտեղադրվեց",

@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimiert für taiwanesisches Mandarin. Unterstützung für Code-Switching."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Für Diktate abgestimmt"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Verlauf",
         "experimental": "Experimentell"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Experimentelle Funktionen",
         "description": "Experimentelle Funktionen aktivieren, die sich noch in Entwicklung befinden."
@@ -523,7 +538,8 @@
           "description": "Visuelles Feedback-Overlay während Aufnahme und Transkription anzeigen. Unter Linux wird 'Keine' empfohlen.",
           "options": {
             "bottom": "Unten",
-            "top": "Oben"
+            "top": "Oben",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Mehr anzeigen",
       "showLess": "Weniger anzeigen",
       "dropTitle": "Zum Transkribieren ablegen",
-      "dropDescription": "Es erscheint im Verlauf."
+      "dropDescription": "Es erscheint im Verlauf.",
+      "edit": "Text korrigieren",
+      "markRight": "Als richtig markieren",
+      "unmarkRight": "Markierung entfernen",
+      "saveCorrection": "Speichern",
+      "cancelEdit": "Abbrechen",
+      "correctionError": "Die Korrektur konnte nicht gespeichert werden.",
+      "reviewError": "Der Eintrag konnte nicht aktualisiert werden.",
+      "retranscribeReviewed": "Zum erneuten Transkribieren Markierung entfernen",
+      "retranscribeCorrected": "Korrigierte Einträge können nicht erneut transkribiert werden",
+      "nothingSaid": "Nichts gesagt",
+      "edited": "Bearbeitet",
+      "acceptEdit": "Bearbeitung übernehmen",
+      "discardEdit": "Bearbeitung verwerfen"
     },
     "debug": {
       "title": "Debug",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Dein Mikrofon hat nur Stille geliefert. Prüfe, ob es stummgeschaltet ist, oder wähle unter Einstellungen ein anderes Mikrofon.",
     "recordingFailedTitle": "Aufnahmestart fehlgeschlagen",
     "modelLoadFailed": "Handy konnte dieses Modell nicht laden. Versuche es erneut oder wähle ein anderes.",
+    "modelLoadFailedOneModel": "Handy konnte das Sprachmodell nicht laden. Versuche es erneut oder lade es unter Einstellungen > Modelle neu herunter.",
     "modelLoadFailedTitle": "Modell konnte nicht geladen werden",
     "noModelSelected": "Lade ein Modell herunter oder wähle eines unter Einstellungen > Modelle.",
+    "noModelSelectedOneModel": "Lade das Sprachmodell unter Einstellungen > Modelle herunter.",
     "noModelSelectedTitle": "Kein Modell ausgewählt",
     "modelDownloadFailed": "Download fehlgeschlagen",
     "pasteFailedTitle": "Text konnte nicht eingefügt werden",

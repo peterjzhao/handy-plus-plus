@@ -10,6 +10,32 @@ default-run = "handy"
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.
 
+# Microphone capture runs all the time with the always-on microphone (it
+# stands by for the lead-in), so its resampling is built optimised even in
+# debug builds. Each entry covers every version of the package.
+[profile.dev.package.handy-recorder]
+opt-level = 3
+[profile.dev.package.rubato]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.audioadapter]
+opt-level = 3
+[profile.dev.package.audioadapter-buffers]
+opt-level = 3
+[profile.dev.package.num-complex]
+opt-level = 3
+[profile.dev.package.transpose]
+opt-level = 3
+[profile.dev.package.strength_reduce]
+opt-level = 3
+[profile.dev.package.rtrb]
+opt-level = 3
+[profile.dev.package.dasp_sample]
+opt-level = 3
+
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
@@ -214,6 +240,12 @@ tempfile = "3"
 # Test-only tokio features for the local socket servers exercising the
 # resumable HTTP downloader; normal builds keep the leaner feature set.
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }
+# TEN VAD for the offline detector bake-off (examples/vad_bakeoff.rs) only;
+# the app binary does not link it. Its model is loaded from a path at run time.
+ten-vad-rs = "0.1.7"
+# ten-vad-rs 0.1.7 asks for ort ^2.0.0-rc.12 but fails to build against rc.15
+# (Session::builder changed); hold it at the release it was written for.
+ort = "=2.0.0-rc.12"
 
 [profile.release]
 lto = true

@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimalizováno pro tchajwanskou mandarínštinu. Podpora přepínání jazyků."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Vyladěno pro diktování"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historie",
         "experimental": "Experimentální"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Experimentální funkce",
         "description": "Povolit experimentální funkce, které jsou stále ve vývoji."
@@ -523,7 +538,8 @@
           "description": "Zobrazovat vizuální překryv během nahrávání a přepisu. Na Linuxu je doporučeno 'Žádné'.",
           "options": {
             "bottom": "Dole",
-            "top": "Nahoře"
+            "top": "Nahoře",
+            "notch": "Výřez"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Zobrazit více",
       "showLess": "Zobrazit méně",
       "dropTitle": "Pusťte pro přepis",
-      "dropDescription": "Zobrazí se v historii."
+      "dropDescription": "Zobrazí se v historii.",
+      "edit": "Opravit text",
+      "markRight": "Označit jako správné",
+      "unmarkRight": "Zrušit označení",
+      "saveCorrection": "Uložit",
+      "cancelEdit": "Zrušit",
+      "correctionError": "Opravu se nepodařilo uložit.",
+      "reviewError": "Záznam se nepodařilo aktualizovat.",
+      "retranscribeReviewed": "Pro nový přepis zrušte označení",
+      "retranscribeCorrected": "Opravené záznamy nelze znovu přepsat",
+      "nothingSaid": "Nic nezaznělo",
+      "edited": "Upraveno",
+      "acceptEdit": "Přijmout úpravu",
+      "discardEdit": "Zahodit úpravu"
     },
     "debug": {
       "title": "Ladění",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Mikrofon posílá jen ticho. Zkontrolujte, že není ztlumený, nebo vyberte jiný mikrofon v Nastavení.",
     "recordingFailedTitle": "Nepodařilo se spustit nahrávání",
     "modelLoadFailed": "Handy nemohl načíst tento model. Zkuste to znovu nebo vyberte jiný.",
+    "modelLoadFailedOneModel": "Handy nemohl načíst model řeči. Zkuste to znovu nebo ho znovu stáhněte v Nastavení > Modely.",
     "modelLoadFailedTitle": "Nepodařilo se načíst model",
     "noModelSelected": "Stáhněte nebo vyberte model v Nastavení > Modely.",
+    "noModelSelectedOneModel": "Stáhněte model řeči v Nastavení > Modely.",
     "noModelSelectedTitle": "Není vybrán žádný model",
     "modelDownloadFailed": "Stahování selhalo",
     "pasteFailedTitle": "Vložení textu se nezdařilo",

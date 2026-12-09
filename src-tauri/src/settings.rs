@@ -131,6 +131,8 @@ pub enum OverlayPosition {
     // raw stored string to recover the old "hidden" intent as `OverlayStyle::None`.
     #[serde(alias = "none")]
     Bottom,
+    // Attached to the camera housing on a screen that has one; `Top` elsewhere.
+    Notch,
 }
 
 /// Which recording overlay to display. `Minimal` and `Live` share one base
@@ -572,6 +574,27 @@ pub struct AppSettings {
     /// `overlay_position` (position `none` → style `None`).
     #[serde(default = "default_overlay_style")]
     pub overlay_style: OverlayStyle,
+    /// Handy++: read the on-screen text when the dictation hotkey is pressed
+    /// and give it to the speech model and the cleanup prompt.
+    #[serde(default = "default_context_enabled")]
+    pub context_enabled: bool,
+    /// Handy++: also send a tail of the text before the caret as free-text
+    /// context, not only the terms picked out of the screen.
+    #[serde(default)]
+    pub context_prose: bool,
+    /// Handy++: bundle identifiers whose screen is never read, beyond the
+    /// built-in list.
+    #[serde(default)]
+    pub context_excluded_apps: Vec<String>,
+    /// Handy++: keep each dictation's screen context in history.
+    #[serde(default = "default_context_save_history")]
+    pub context_save_history: bool,
+    /// Handy++: learn the names the user fixes right after a dictation. This
+    /// switch alone decides whether learned words are sent to the model;
+    /// new fixes are watched only while `context_enabled` is also on (the
+    /// watch reads the field under the screen capture's rules). macOS only.
+    #[serde(default = "default_learn_from_corrections")]
+    pub learn_from_corrections: bool,
 }
 
 fn default_model() -> String {
@@ -623,7 +646,8 @@ fn default_selected_language() -> String {
 fn default_overlay_position() -> OverlayPosition {
     // Position only matters when the overlay is shown; whether it shows at all is
     // `overlay_style` (Linux defaults that to None). So a single default suffices.
-    OverlayPosition::Bottom
+    // `Notch` falls back to `Top` on screens without a notch.
+    OverlayPosition::Notch
 }
 
 fn default_overlay_style() -> OverlayStyle {
@@ -694,9 +718,32 @@ fn default_history_limit() -> usize {
     5
 }
 
+/// Handy++ keeps every recording and history row: `Never` means recordings
+/// are never deleted automatically, and `history_limit` is then unused.
 fn default_recording_retention_period() -> RecordingRetentionPeriod {
-    RecordingRetentionPeriod::PreserveLimit
+    RecordingRetentionPeriod::Never
 }
+
+fn default_context_enabled() -> bool {
+    true
+}
+
+fn default_context_save_history() -> bool {
+    true
+}
+
+fn default_learn_from_corrections() -> bool {
+    true
+}
+
+/// The transcribe shortcut's default before Handy++, which the installed
+/// Handy may also listen on.
+#[cfg(target_os = "macos")]
+const PRE_HANDY_PLUS_MACOS_SHORTCUT: &str = "option+space";
+
+/// The post-processing shortcut's default before Handy++.
+#[cfg(target_os = "macos")]
+const PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT: &str = "option+shift+space";
 
 fn default_audio_feedback_volume() -> f32 {
     1.0
@@ -959,8 +1006,10 @@ pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 pub fn get_default_settings() -> AppSettings {
     #[cfg(target_os = "windows")]
     let default_shortcut = "ctrl+space";
+    // Handy++: the right Option key alone, so the fork never reacts to the
+    // same key as the installed Handy (handy-keys matches modifier sides).
     #[cfg(target_os = "macos")]
-    let default_shortcut = "option+space";
+    let default_shortcut = "option_right";
     #[cfg(target_os = "linux")]
     let default_shortcut = "ctrl+alt+space";
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -979,8 +1028,9 @@ pub fn get_default_settings() -> AppSettings {
     );
     #[cfg(target_os = "windows")]
     let default_post_process_shortcut = "ctrl+shift+space";
+    // Handy++: Shift with the right Option key, off the installed Handy's keys.
     #[cfg(target_os = "macos")]
-    let default_post_process_shortcut = "option+shift+space";
+    let default_post_process_shortcut = "shift+option_right";
     #[cfg(target_os = "linux")]
     let default_post_process_shortcut = "ctrl+alt+shift+space";
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -1076,6 +1126,11 @@ pub fn get_default_settings() -> AppSettings {
         language_detection: LanguageDetectionMode::default(),
         language_detection_window_secs: default_language_detection_window_secs(),
         overlay_style: default_overlay_style(),
+        context_enabled: default_context_enabled(),
+        context_prose: false,
+        context_excluded_apps: Vec::new(),
+        context_save_history: default_context_save_history(),
+        learn_from_corrections: default_learn_from_corrections(),
     }
 }
 
@@ -1371,7 +1426,62 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    if apply_handy_plus_defaults(settings, settings_value) {
+        updated = true;
+    }
+    #[cfg(target_os = "macos")]
+    if migrate_post_process_shortcut(settings) {
+        updated = true;
+    }
+
     updated
+}
+
+/// One-time Handy++ migration of a store written before the context settings
+/// existed (only while `context_enabled` is absent): nothing is deleted
+/// automatically any more, and an untouched transcribe shortcut moves off the
+/// key the installed Handy may use.
+fn apply_handy_plus_defaults(
+    settings: &mut AppSettings,
+    settings_value: &serde_json::Value,
+) -> bool {
+    if settings_value.get("context_enabled").is_some() {
+        return false;
+    }
+    settings.recording_retention_period = default_recording_retention_period();
+    #[cfg(target_os = "macos")]
+    if let Some(binding) = settings.bindings.get_mut("transcribe") {
+        if binding.current_binding == PRE_HANDY_PLUS_MACOS_SHORTCUT {
+            let default = get_default_settings().bindings["transcribe"]
+                .default_binding
+                .clone();
+            binding.current_binding = default.clone();
+            binding.default_binding = default;
+        }
+    }
+    true
+}
+
+/// Moves the post-processing shortcut off the installed Handy's default, only
+/// while both its stored default and its current value are still that old
+/// default. The stored default then changes too, so a later choice of the old
+/// keys is kept.
+#[cfg(target_os = "macos")]
+fn migrate_post_process_shortcut(settings: &mut AppSettings) -> bool {
+    let Some(binding) = settings.bindings.get_mut("transcribe_with_post_process") else {
+        return false;
+    };
+    if binding.default_binding != PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT
+        || binding.current_binding != PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT
+    {
+        return false;
+    }
+    let default = get_default_settings().bindings["transcribe_with_post_process"]
+        .default_binding
+        .clone();
+    binding.current_binding = default.clone();
+    binding.default_binding = default;
+    true
 }
 
 /// Likely spoken languages from existing settings and the OS; always includes English.
@@ -1472,9 +1582,17 @@ fn self_update_possible() -> bool {
 pub fn update_checks_forced_disabled() -> bool {
     use std::sync::OnceLock;
     static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    *IS_UPDATER_DISABLED.get_or_init(|| {
+        FORK_DISABLES_UPSTREAM_UPDATES
+            || utils::env_flag_enabled("HANDY_DISABLE_UPDATER")
+            || !self_update_possible()
+    })
 }
+
+/// Handy++ is a fork: it must never fetch or install upstream Handy releases.
+/// Keeps the updater code intact but forces it off (also hides the tray item
+/// and locks the toggle in Debug Settings).
+const FORK_DISABLES_UPSTREAM_UPDATES: bool = true;
 
 /// Effective updater state: the user's stored preference, overridden to `false`
 /// while `HANDY_DISABLE_UPDATER` is set. Callers deciding whether to actually
@@ -2072,6 +2190,116 @@ mod tests {
     }
 
     #[test]
+    fn handy_plus_defaults_keep_everything_and_read_the_screen() {
+        let settings = get_default_settings();
+        assert_eq!(
+            settings.recording_retention_period,
+            RecordingRetentionPeriod::Never
+        );
+        assert!(settings.context_enabled);
+        assert!(!settings.context_prose);
+        assert!(settings.context_excluded_apps.is_empty());
+        assert!(settings.context_save_history);
+        #[cfg(target_os = "macos")]
+        {
+            let shortcut = &settings.bindings["transcribe"].current_binding;
+            assert_eq!(shortcut, "option_right");
+            crate::shortcut::handy_keys::validate_shortcut(shortcut).expect("handy-keys parses it");
+        }
+        // A store without the new keys reads them as their defaults.
+        let parsed: AppSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(parsed.context_enabled && parsed.context_save_history);
+    }
+
+    #[test]
+    fn handy_plus_migration_stops_auto_delete_once() {
+        let mut settings = get_default_settings();
+        settings.recording_retention_period = RecordingRetentionPeriod::PreserveLimit;
+        #[cfg(target_os = "macos")]
+        {
+            let binding = settings.bindings.get_mut("transcribe").unwrap();
+            binding.current_binding = PRE_HANDY_PLUS_MACOS_SHORTCUT.into();
+        }
+        let before = serde_json::json!({ "recording_retention_period": "preserve_limit" });
+        assert!(apply_handy_plus_defaults(&mut settings, &before));
+        assert_eq!(
+            settings.recording_retention_period,
+            RecordingRetentionPeriod::Never
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            settings.bindings["transcribe"].current_binding,
+            "option_right"
+        );
+
+        // Once the store has the new keys, a choice made since is kept.
+        settings.recording_retention_period = RecordingRetentionPeriod::Weeks2;
+        let after = serde_json::json!({ "context_enabled": true });
+        assert!(!apply_handy_plus_defaults(&mut settings, &after));
+        assert_eq!(
+            settings.recording_retention_period,
+            RecordingRetentionPeriod::Weeks2
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn post_process_shortcut_moves_off_the_old_default_once() {
+        let defaults = get_default_settings();
+        let new = defaults.bindings["transcribe_with_post_process"]
+            .current_binding
+            .clone();
+        assert_eq!(new, "shift+option_right");
+        crate::shortcut::handy_keys::validate_shortcut(&new).expect("handy-keys parses it");
+
+        let mut settings = defaults.clone();
+        let binding = settings
+            .bindings
+            .get_mut("transcribe_with_post_process")
+            .unwrap();
+        binding.default_binding = PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT.into();
+        binding.current_binding = PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT.into();
+        assert!(migrate_post_process_shortcut(&mut settings));
+        assert_eq!(
+            settings.bindings["transcribe_with_post_process"].current_binding,
+            new
+        );
+        // Choosing the old keys afterwards sticks.
+        settings
+            .bindings
+            .get_mut("transcribe_with_post_process")
+            .unwrap()
+            .current_binding = PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT.into();
+        assert!(!migrate_post_process_shortcut(&mut settings));
+
+        // A shortcut the user picked is kept.
+        let mut chosen = get_default_settings();
+        let binding = chosen
+            .bindings
+            .get_mut("transcribe_with_post_process")
+            .unwrap();
+        binding.default_binding = PRE_HANDY_PLUS_MACOS_POST_PROCESS_SHORTCUT.into();
+        binding.current_binding = "f14".into();
+        assert!(!migrate_post_process_shortcut(&mut chosen));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn handy_plus_migration_keeps_a_chosen_shortcut() {
+        let mut settings = get_default_settings();
+        settings
+            .bindings
+            .get_mut("transcribe")
+            .unwrap()
+            .current_binding = "f13".into();
+        assert!(apply_handy_plus_defaults(
+            &mut settings,
+            &serde_json::json!({})
+        ));
+        assert_eq!(settings.bindings["transcribe"].current_binding, "f13");
+    }
+
+    #[test]
     fn gpu_device_migration_keeps_current_stable_selection() {
         let mut settings = get_default_settings();
         settings.transcribe_accelerator = TranscribeAcceleratorSetting::Gpu;
@@ -2084,7 +2312,8 @@ mod tests {
             "overlay_style": "live",
             "chinese_script": "as_transcribed",
             "transcribe_accelerator": "gpu",
-            "transcribe_gpu_device": settings.transcribe_gpu_device
+            "transcribe_gpu_device": settings.transcribe_gpu_device,
+            "context_enabled": true
         });
 
         assert!(!apply_settings_migrations(&mut settings, &raw));

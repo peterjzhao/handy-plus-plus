@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Tối ưu hóa cho tiếng Quan Thoại Đài Loan. Hỗ trợ chuyển đổi ngôn ngữ."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Tinh chỉnh cho đọc chính tả"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Lịch sử",
         "experimental": "Thử nghiệm"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Tính năng thử nghiệm",
         "description": "Bật các tính năng thử nghiệm đang trong quá trình phát triển."
@@ -523,7 +538,8 @@
           "description": "Hiển thị lớp phủ phản hồi trực quan trong quá trình ghi âm và chuyển đổi. Trên Linux, 'Không có' được khuyến nghị.",
           "options": {
             "bottom": "Dưới",
-            "top": "Trên"
+            "top": "Trên",
+            "notch": "Tai thỏ"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Xem thêm",
       "showLess": "Thu gọn",
       "dropTitle": "Thả để chép lời",
-      "dropDescription": "Nó sẽ xuất hiện trong Lịch sử."
+      "dropDescription": "Nó sẽ xuất hiện trong Lịch sử.",
+      "edit": "Sửa văn bản",
+      "markRight": "Đánh dấu là đúng",
+      "unmarkRight": "Bỏ đánh dấu",
+      "saveCorrection": "Lưu",
+      "cancelEdit": "Hủy",
+      "correctionError": "Không thể lưu bản sửa.",
+      "reviewError": "Không thể cập nhật mục.",
+      "retranscribeReviewed": "Bỏ đánh dấu để phiên âm lại",
+      "retranscribeCorrected": "Không thể phiên âm lại mục đã sửa",
+      "nothingSaid": "Không nói gì",
+      "edited": "Đã sửa",
+      "acceptEdit": "Chấp nhận bản sửa",
+      "discardEdit": "Bỏ bản sửa"
     },
     "debug": {
       "title": "Gỡ lỗi",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Micrô chỉ gửi về khoảng lặng. Hãy kiểm tra xem micrô có bị tắt tiếng không, hoặc chọn micrô khác trong Cài đặt.",
     "recordingFailedTitle": "Không thể bắt đầu ghi âm",
     "modelLoadFailed": "Handy không thể tải mô hình này. Hãy thử lại hoặc chọn mô hình khác.",
+    "modelLoadFailedOneModel": "Handy không thể tải mô hình giọng nói. Hãy thử lại hoặc tải xuống lại trong Cài đặt > Mô hình.",
     "modelLoadFailedTitle": "Không thể tải mô hình",
     "noModelSelected": "Tải xuống hoặc chọn một mô hình trong Cài đặt > Mô hình.",
+    "noModelSelectedOneModel": "Tải xuống mô hình giọng nói trong Cài đặt > Mô hình.",
     "noModelSelectedTitle": "Chưa chọn mô hình",
     "modelDownloadFailed": "Tải xuống thất bại",
     "pasteFailedTitle": "Không thể dán văn bản",

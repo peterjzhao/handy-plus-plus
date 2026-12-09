@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "台湾華語に最適化。コードスイッチングに対応。"
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "音声入力向けに調整"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "履歴",
         "experimental": "実験的"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "実験的な機能",
         "description": "まだ開発中の実験的な機能を有効にします。"
@@ -523,7 +538,8 @@
           "description": "録音と文字起こし中に表示するオーバーレイが表示される位置を選択します。",
           "options": {
             "bottom": "下",
-            "top": "上"
+            "top": "上",
+            "notch": "ノッチ"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "もっと見る",
       "showLess": "閉じる",
       "dropTitle": "ドロップして文字起こし",
-      "dropDescription": "履歴に表示されます。"
+      "dropDescription": "履歴に表示されます。",
+      "edit": "テキストを修正",
+      "markRight": "正しいとマーク",
+      "unmarkRight": "マークを外す",
+      "saveCorrection": "保存",
+      "cancelEdit": "キャンセル",
+      "correctionError": "修正を保存できませんでした。",
+      "reviewError": "項目を更新できませんでした。",
+      "retranscribeReviewed": "再文字起こしするにはマークを外してください",
+      "retranscribeCorrected": "修正済みの項目は再文字起こしできません",
+      "nothingSaid": "発話なし",
+      "edited": "編集済み",
+      "acceptEdit": "編集を採用",
+      "discardEdit": "編集を破棄"
     },
     "debug": {
       "title": "デバッグ",
@@ -946,8 +975,10 @@
     "microphoneSilent": "マイクから無音しか届いていません。ミュートになっていないか確認するか、設定で別のマイクを選択してください。",
     "recordingFailedTitle": "録音の開始に失敗しました",
     "modelLoadFailed": "このモデルを読み込めませんでした。もう一度試すか、別のモデルを選択してください。",
+    "modelLoadFailedOneModel": "音声モデルを読み込めませんでした。もう一度試すか、設定 > モデルで再ダウンロードしてください。",
     "modelLoadFailedTitle": "モデルの読み込みに失敗しました",
     "noModelSelected": "設定 > モデルでモデルをダウンロードまたは選択してください。",
+    "noModelSelectedOneModel": "設定 > モデルで音声モデルをダウンロードしてください。",
     "noModelSelectedTitle": "モデルが選択されていません",
     "modelDownloadFailed": "ダウンロードに失敗しました",
     "pasteFailedTitle": "テキストの貼り付けに失敗しました",

@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimeret til taiwansk mandarin. Understøtter kodeskift."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Tilpasset diktering"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historik",
         "experimental": "Eksperimentel"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Eksperimentelle funktioner",
         "description": "Aktivér eksperimentelle funktioner, der stadig er under udvikling."
@@ -523,7 +538,8 @@
           "description": "Hvor overlayet vises på skærmen under optagelse og transskription.",
           "options": {
             "bottom": "Bund",
-            "top": "Top"
+            "top": "Top",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Vis mere",
       "showLess": "Vis mindre",
       "dropTitle": "Slip for at transskribere",
-      "dropDescription": "Den vises i historikken."
+      "dropDescription": "Den vises i historikken.",
+      "edit": "Ret teksten",
+      "markRight": "Markér som rigtig",
+      "unmarkRight": "Fjern markering",
+      "saveCorrection": "Gem",
+      "cancelEdit": "Annuller",
+      "correctionError": "Rettelsen kunne ikke gemmes.",
+      "reviewError": "Posten kunne ikke opdateres.",
+      "retranscribeReviewed": "Fjern markeringen for at transskribere igen",
+      "retranscribeCorrected": "Rettede poster kan ikke transskriberes igen",
+      "nothingSaid": "Intet sagt",
+      "edited": "Redigeret",
+      "acceptEdit": "Accepter redigering",
+      "discardEdit": "Kassér redigering"
     },
     "debug": {
       "title": "Fejlfinding",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Mikrofonen sendte kun stilhed. Tjek, at den ikke er slået fra, eller vælg en anden mikrofon under Indstillinger.",
     "recordingFailedTitle": "Kunne ikke starte optagelse",
     "modelLoadFailed": "Handy kunne ikke indlæse denne model. Prøv igen, eller vælg en anden.",
+    "modelLoadFailedOneModel": "Handy kunne ikke indlæse talemodellen. Prøv igen, eller download den igen under Indstillinger > Modeller.",
     "modelLoadFailedTitle": "Kunne ikke indlæse model",
     "noModelSelected": "Download eller vælg en model under Indstillinger > Modeller.",
+    "noModelSelectedOneModel": "Download talemodellen under Indstillinger > Modeller.",
     "noModelSelectedTitle": "Ingen model valgt",
     "modelDownloadFailed": "Download mislykkedes",
     "pasteFailedTitle": "Kunne ikke indsætte tekst",

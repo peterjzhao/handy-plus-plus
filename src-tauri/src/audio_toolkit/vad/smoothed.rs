@@ -153,6 +153,10 @@ impl VoiceActivityDetector for SmoothedVad {
         })
     }
 
+    fn frame_is_voice(&mut self, frame: &[f32]) -> Result<bool> {
+        self.inner_vad.frame_is_voice(frame)
+    }
+
     fn reset(&mut self) {
         self.inner_vad.reset();
         self.frame_buffer.clear();

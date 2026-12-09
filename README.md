@@ -1,3 +1,23 @@
+# Handy++
+
+Handy++ is a personal fork of [Handy](https://github.com/cjpais/Handy), the free, offline
+speech-to-text app by CJ Pais, under the same MIT licence. What it adds:
+
+- Screen context: at the moment you press the key it reads the words on screen through macOS
+  Accessibility and passes the rare ones to the speech model, so names and terms come out spelled
+  the way they appear.
+- Learning from corrections: when you fix a word right after it is pasted, Handy++ learns it.
+- A fine-tuned speech model (based on Qwen3-ASR 1.7B) that writes cleaned-up text, not a raw
+  transcript: fillers, false starts and spoken corrections are dropped, and the meaning is kept.
+- English and Mandarin, including both in one sentence.
+
+The speech model is a separate download, fetched on first launch. Handy++ has been built and tested
+on macOS only. Notes on how it was built are in [docs/handy-plus/](docs/handy-plus/STATUS.md).
+
+The rest of this README is upstream Handy's.
+
+---
+
 # Handy
 
 [![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?style=for-the-badge&logo=discord&logoColor=white)](https://discord.com/invite/WVBeWsNXK4)

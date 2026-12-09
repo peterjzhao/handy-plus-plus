@@ -9,25 +9,30 @@ mod chinese_script;
 pub mod cli;
 mod clipboard;
 mod commands;
+pub mod context;
 pub mod engine_supervisor;
 mod helpers;
 mod input;
 mod language_detection;
 mod languages;
+mod learn;
 mod llm_client;
 mod managers;
 mod memory;
 mod notices;
 mod overlay;
+mod paste_fit;
 mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod saved_audio;
 mod secure_input;
 mod settings;
 mod shortcut;
 mod signal_handle;
 mod system_languages;
+mod testset;
 mod transcription_coordinator;
 mod transcription_hook;
 mod tray;
@@ -217,10 +222,31 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // Add managers to Tauri's managed state
     app_handle.manage(recording_manager.clone());
     app_handle.manage(model_manager.clone());
+    // Handy++ Speech counts only once proven; check a copy that isn't yet.
+    model_manager.verify_own_model_in_background();
     app_handle.manage(transcription_manager.clone());
     app_handle.manage(history_manager.clone());
+    // Handy++: words learned from the user's corrections.
+    app_handle.manage(learn::Learner::new(history_manager.db_path().to_path_buf()));
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(TranscriptionJobManager::new(app_handle));
+
+    // Handy++: pay the context collector's one-off start-up cost now, so the
+    // first dictation's capture is fast. Reads no text from any app, and does
+    // nothing until Accessibility is granted.
+    if settings::get_settings(app_handle).context_enabled {
+        let _ = std::thread::Builder::new()
+            .name("context-warm-up".into())
+            .spawn(|| {
+                context::collector::warm_up();
+                // Also load the word list the term picker needs (once, about 100 ms).
+                let probe = context::DictationContext {
+                    text_before: "warm up".into(),
+                    ..Default::default()
+                };
+                let _ = context::terms::extract_terms(&probe, &[], 1);
+            });
+    }
 
     // Note: Shortcuts are NOT initialized here.
     // The frontend is responsible for calling the `initialize_shortcuts` command
@@ -466,6 +492,35 @@ mod headless_guard_tests {
 /// path. Drives the same `TranscriptionManager::transcribe` the app uses; no
 /// mic, no VAD, no download. Returns a process exit code (0 ok, 1 runtime
 /// failure, 2 bad input/usage).
+/// The engine input the --transcribe-file evaluation flags ask for. The
+/// context file runs through `build_asr_context` exactly as a dictation's
+/// capture does; the vocabulary and prompt files are sanitised.
+fn eval_context_input(
+    args: &CliArgs,
+) -> Result<managers::transcription::context::ContextInput, String> {
+    let read = |path: &std::path::Path| {
+        std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {}", path.display(), e))
+    };
+    let context = match &args.context_json {
+        Some(path) => serde_json::from_str::<crate::context::DictationContext>(&read(path)?)
+            .map_err(|e| format!("{} is not a DictationContext: {}", path.display(), e))?,
+        None => crate::context::DictationContext::skipped(crate::context::SkipReason::Disabled),
+    };
+    Ok(managers::transcription::context::ContextInput {
+        context,
+        lead_vocabulary: Vec::new(),
+        extra_vocabulary: match &args.vocabulary_file {
+            Some(path) => cli::parse_vocabulary(&read(path)?),
+            None => Vec::new(),
+        },
+        extra_prompt: match &args.prompt_file {
+            Some(path) => cli::parse_prompt(&read(path)?),
+            None => None,
+        },
+        include_prose: args.context_prose,
+    })
+}
+
 fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
     use std::time::Instant;
 
@@ -569,6 +624,34 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
             return 2;
         }
     };
+    // With --gate, the gate's numbers go in the JSON, also when it finds no
+    // speech: how a recording made with the gate off is scored.
+    let mut gate_report = None;
+    let samples = if args.gate {
+        let backend = get_settings(app).vad_backend;
+        match crate::managers::audio::gate_saved_recording(backend, app, &samples) {
+            Ok(gated) if gated.samples.is_empty() => {
+                if args.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "gate": gated.report, "text": "" })
+                    );
+                }
+                eprintln!("gate: no speech");
+                return 3;
+            }
+            Ok(gated) => {
+                gate_report = Some(gated.report);
+                gated.samples
+            }
+            Err(e) => {
+                eprintln!("error: gate failed: {}", e);
+                return 1;
+            }
+        }
+    } else {
+        samples
+    };
     let audio_secs = samples.len() as f64 / 16_000.0;
 
     let tm = app.state::<Arc<TranscriptionManager>>();
@@ -600,6 +683,18 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
     let load_ms = load_start.elapsed().as_millis() as u64;
     let bound_backend = tm.current_backend();
 
+    // Evaluation flags: the same engine input a dictation builds, from files.
+    // Without them, only the custom words go to the model, as in the app.
+    let context_input = match eval_context_input(args) {
+        Ok(input) => input,
+        Err(e) => {
+            eprintln!("error: {}", e);
+            return 2;
+        }
+    };
+    let mut raw_text: Option<String> = None;
+    let mut record = None;
+
     let runs = args.repeat.unwrap_or(1).max(1);
     let mut times_ms: Vec<u64> = Vec::new();
     let mut text = String::new();
@@ -614,7 +709,14 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
             }
         }
         let t = Instant::now();
-        match tm.transcribe(samples.clone()) {
+        let result = tm
+            .transcribe_with_context(samples.clone(), context_input.clone())
+            .map(|out| {
+                raw_text = Some(out.raw_text);
+                record = out.context;
+                out.text
+            });
+        match result {
             Ok(out) => text = out,
             Err(e) => {
                 eprintln!("error: transcribe failed: {}", e);
@@ -643,6 +745,9 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
                 "best_ms": best_ms,
                 "rtf": rtf,
                 "text": text,
+                "raw_text": raw_text,
+                "asr_context": record.as_ref().map(|r| &r.asr),
+                "gate": gate_report,
             })
         );
     } else {
@@ -661,34 +766,10 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
     0
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run(cli_args: CliArgs) {
-    // Avoid ggml-metal residency-set teardown assertions when a native engine
-    // outlives the Tauri shutdown sequence (#1902). This must happen before
-    // transcribe-cpp initializes its Metal device. Advanced users can restore
-    // upstream residency behavior with HANDY_METAL_RESIDENCY=1.
-    #[cfg(target_os = "macos")]
-    if std::env::var("HANDY_METAL_RESIDENCY").as_deref() == Ok("1") {
-        // ggml treats GGML_METAL_NO_RESIDENCY as presence-based, so remove an
-        // inherited value as well when explicitly opting back in.
-        std::env::remove_var("GGML_METAL_NO_RESIDENCY");
-    } else {
-        std::env::set_var("GGML_METAL_NO_RESIDENCY", "1");
-    }
-
-    // Pin glibc's dynamic mmap threshold before the first large allocation,
-    // so per-dictation transient buffers are returned to the OS on free
-    // instead of accumulating in malloc arenas (#1792). No-op off Linux/glibc.
-    memory::init_allocator();
-
-    // Detect portable mode before anything else
-    portable::init();
-
-    // Parse console logging directives from RUST_LOG, falling back to info-level logging
-    // when the variable is unset
-    let console_filter = build_console_filter();
-
-    let specta_builder = Builder::<tauri::Wry>::new()
+/// Every command and event the frontend can use, for the invoke handler and
+/// the TypeScript bindings.
+fn specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             shortcut::change_binding,
             shortcut::reset_binding,
@@ -737,6 +818,10 @@ pub fn run(cli_args: CliArgs) {
             shortcut::resume_all_bindings,
             shortcut::change_mute_while_recording_setting,
             shortcut::change_append_trailing_space_setting,
+            shortcut::change_context_enabled_setting,
+            shortcut::change_learn_from_corrections_setting,
+            commands::learn::get_learned_words,
+            commands::learn::remove_learned_word,
             shortcut::change_lazy_stream_close_setting,
             shortcut::change_vad_enabled_setting,
             shortcut::change_long_form_chunking_setting,
@@ -813,6 +898,9 @@ pub fn run(cli_args: CliArgs) {
             commands::transcription::unload_model_manually,
             commands::history::get_history_entries,
             commands::history::toggle_history_entry_saved,
+            commands::history::set_history_entry_correction,
+            commands::history::set_history_entry_reviewed,
+            commands::history::discard_history_entry_observed,
             commands::history::get_audio_file_path,
             commands::history::delete_history_entry,
             commands::history::retry_history_entry_transcription,
@@ -833,15 +921,84 @@ pub fn run(cli_args: CliArgs) {
             transcription_coordinator::RecordingStateEvent,
             actions::TranscriptionCompleteEvent,
             notices::NoticesChanged,
-        ]);
+        ])
+}
 
-    #[cfg(debug_assertions)] // <- Only export on non-release builds
-    specta_builder
-        .export(
-            Typescript::default().bigint(BigIntExportBehavior::Number),
-            "../src/bindings.ts",
-        )
-        .expect("Failed to export typescript bindings");
+/// Writes the TypeScript bindings for `builder` to `path`.
+#[cfg(debug_assertions)]
+fn export_bindings(
+    builder: &Builder<tauri::Wry>,
+    path: &str,
+) -> Result<(), specta_typescript::ExportError> {
+    builder.export(
+        Typescript::default().bigint(BigIntExportBehavior::Number),
+        path,
+    )
+}
+
+#[cfg(all(test, debug_assertions))]
+mod bindings_tests {
+    /// Regenerates `src/bindings.ts` without launching the app:
+    /// `cargo test --lib export_typescript_bindings -- --ignored`.
+    #[test]
+    #[ignore = "writes src/bindings.ts"]
+    fn export_typescript_bindings() {
+        super::export_bindings(&super::specta_builder(), "../src/bindings.ts")
+            .expect("export bindings");
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run(cli_args: CliArgs) {
+    // Avoid ggml-metal residency-set teardown assertions when a native engine
+    // outlives the Tauri shutdown sequence (#1902). This must happen before
+    // transcribe-cpp initializes its Metal device. Advanced users can restore
+    // upstream residency behavior with HANDY_METAL_RESIDENCY=1.
+    #[cfg(target_os = "macos")]
+    if std::env::var("HANDY_METAL_RESIDENCY").as_deref() == Ok("1") {
+        // ggml treats GGML_METAL_NO_RESIDENCY as presence-based, so remove an
+        // inherited value as well when explicitly opting back in.
+        std::env::remove_var("GGML_METAL_NO_RESIDENCY");
+    } else {
+        std::env::set_var("GGML_METAL_NO_RESIDENCY", "1");
+    }
+
+    // Pin glibc's dynamic mmap threshold before the first large allocation,
+    // so per-dictation transient buffers are returned to the OS on free
+    // instead of accumulating in malloc arenas (#1792). No-op off Linux/glibc.
+    memory::init_allocator();
+
+    // Detect portable mode before anything else
+    portable::init();
+
+    // --export-testset reads the database and exits: no window, no tray, and
+    // not forwarded to a running Handy.
+    if let Some(out) = &cli_args.export_testset {
+        std::process::exit(testset::run_cli(
+            out,
+            testset::ExportOptions {
+                all: cli_args.all,
+                force: cli_args.force,
+                observed: cli_args.observed,
+            },
+        ));
+    }
+
+    // Parse console logging directives from RUST_LOG, falling back to info-level logging
+    // when the variable is unset
+    let console_filter = build_console_filter();
+
+    let specta_builder = specta_builder();
+
+    // Only export on non-release builds. The path is relative to the cwd
+    // (src-tauri under `tauri dev`); a debug .app launched with `open` runs
+    // from `/`, so a failed export must not stop the app from starting.
+    #[cfg(debug_assertions)]
+    if std::env::current_dir().is_ok_and(|d| d.ends_with("src-tauri")) {
+        if let Err(e) = export_bindings(&specta_builder, "../src/bindings.ts") {
+            eprintln!("Failed to export typescript bindings: {e}");
+        }
+    }
 
     let invoke_handler = specta_builder.invoke_handler();
 

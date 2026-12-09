@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod history;
+pub mod learn;
 pub mod models;
 pub mod transcription;
 

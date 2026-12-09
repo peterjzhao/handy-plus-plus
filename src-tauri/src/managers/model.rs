@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 mod download;
+pub mod handy_plus_speech;
 
 use download::{
     HttpDownloadOutcome, RateMeter, DOWNLOAD_STALL_TIMEOUT, PROGRESS_THROTTLE, PROGRESS_TICK,
@@ -875,6 +876,8 @@ pub struct ModelManager {
     /// One language detector transfer at a time, however many downloads
     /// want it.
     detector_download: tokio::sync::Mutex<()>,
+    /// One check or download of Handy++ Speech at a time.
+    own_model_lock: tokio::sync::Mutex<()>,
 }
 
 impl ModelManager {
@@ -1062,6 +1065,12 @@ impl ModelManager {
         // only insert ids not already present) instead of showing as a bare cache
         // find. Additive — see `seed_catalog_models`.
         Self::seed_catalog_models(&mut available_models);
+        // Handy++ Speech, before the scans so its file in the models dir or
+        // the HF cache is this entry rather than a custom or cache find.
+        available_models.insert(
+            handy_plus_speech::MODEL_ID.to_string(),
+            handy_plus_speech::model_info(),
+        );
 
         // Auto-discover custom transcribe-cpp models (.bin / .gguf) in the models directory
         if let Err(e) = Self::discover_custom_transcribe_models(&models_dir, &mut available_models)
@@ -1079,6 +1088,7 @@ impl ModelManager {
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
             is_rescanning: Arc::new(AtomicBool::new(false)),
             detector_download: tokio::sync::Mutex::new(()),
+            own_model_lock: tokio::sync::Mutex::new(()),
         };
 
         // Migrate any bundled models to user directory
@@ -1103,8 +1113,10 @@ impl ModelManager {
         // and name. `ModelInfo` doesn't carry rank, so resolve it by id from the
         // catalog here.
         list.sort_by(|a, b| {
-            crate::catalog::rank_of(&a.id)
-                .cmp(&crate::catalog::rank_of(&b.id))
+            // Handy++ Speech leads, so it is the one auto-selected when on disk.
+            (a.id != handy_plus_speech::MODEL_ID)
+                .cmp(&(b.id != handy_plus_speech::MODEL_ID))
+                .then(crate::catalog::rank_of(&a.id).cmp(&crate::catalog::rank_of(&b.id)))
                 .then((!a.is_recommended).cmp(&(!b.is_recommended)))
                 .then(b.accuracy_score.total_cmp(&a.accuracy_score))
                 .then(b.speed_score.total_cmp(&a.speed_score))
@@ -1325,8 +1337,14 @@ impl ModelManager {
                 // there, and it makes manual drop-ins of catalog files work.
                 let local_path = self.models_dir.join(&model.filename);
                 let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
-                model.is_downloaded = hf_cached_path(repo_id, revision, &model.filename).is_some()
-                    || local_path.exists();
+                model.is_downloaded = if model.id == handy_plus_speech::MODEL_ID {
+                    // Only a copy proven to match the published file.
+                    self.own_model_file(repo_id, revision, &model.filename)
+                        .is_some_and(|(path, _)| self.own_model_verified(&path))
+                } else {
+                    hf_cached_path(repo_id, revision, &model.filename).is_some()
+                        || local_path.exists()
+                };
                 model.is_downloading = false;
                 model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
                 // Alternate-quant entries exist only because their file was
@@ -1463,7 +1481,12 @@ impl ModelManager {
                 .iter()
                 .any(|model| model.id == settings.selected_model && self.is_retired_on_disk(model));
 
-            if !is_available && !is_retired {
+            // Handy++ Speech on disk but not yet proven (it is checked at
+            // start) keeps its selection.
+            let is_pending_own =
+                settings.selected_model == handy_plus_speech::MODEL_ID && self.own_model_on_disk();
+
+            if !is_available && !is_retired && !is_pending_own {
                 info!(
                     "Selected model '{}' is not available on disk; clearing selection",
                     settings.selected_model
@@ -1633,7 +1656,16 @@ impl ModelManager {
                 CapabilityProbe::default()
             };
             let caps = local_caps(&probe);
-            let display_name = probed_display_name(&probe).unwrap_or(fallback_display_name);
+            // A fine-tune keeps its base model's `general.name`, so a name
+            // already in the list would show two identical entries: name the
+            // file's model after its file instead.
+            let display_name = probed_display_name(&probe)
+                .filter(|name| {
+                    !available_models
+                        .values()
+                        .any(|m| m.name.eq_ignore_ascii_case(name))
+                })
+                .unwrap_or(fallback_display_name);
 
             info!(
                 "Discovered custom transcribe-cpp model: {} ({}, {} MB, streaming={})",
@@ -1823,6 +1855,10 @@ impl ModelManager {
         let model_id = model_info.id.clone();
         let filename = model_info.filename.clone();
 
+        if model_id == handy_plus_speech::MODEL_ID {
+            return self.download_own_model(model_info, repo_id, revision).await;
+        }
+
         // Already in the shared cache (possibly from another tool), or dropped
         // into the models dir (mirror fallback / manual install)?
         let model_present = hf_cached_path(&repo_id, &revision, &filename).is_some()
@@ -1833,7 +1869,6 @@ impl ModelManager {
             let _ = self.app_handle.emit("model-download-complete", &model_id);
             return Ok(());
         }
-
         // Mark downloading; the guard resets the flag on any error path.
         {
             let mut models = self.available_models.lock().unwrap();
@@ -1913,6 +1948,186 @@ impl ModelManager {
         let _ = self.app_handle.emit("model-download-complete", &model_id);
         info!("HF model {} downloaded", model_id);
         Ok(())
+    }
+
+    /// Handy++ Speech's file, if a copy is on disk: the HF cache copy (ours,
+    /// from a download) first, else one placed in the models dir by hand
+    /// (`true`).
+    fn own_model_file(
+        &self,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+    ) -> Option<(PathBuf, bool)> {
+        if let Some(path) = hf_cached_path(repo_id, revision, filename) {
+            return Some((path, false));
+        }
+        let local = self.models_dir.join(filename);
+        local.is_file().then_some((local, true))
+    }
+
+    /// Whether Handy++ Speech has a copy on disk, proven or not.
+    fn own_model_on_disk(&self) -> bool {
+        let Some(info) = self.get_model_info(handy_plus_speech::MODEL_ID) else {
+            return false;
+        };
+        let ModelSource::HuggingFace { repo_id, revision } = &info.source else {
+            return false;
+        };
+        self.own_model_file(repo_id, revision, &info.filename)
+            .is_some()
+    }
+
+    /// Whether this copy of Handy++ Speech is proven to match the published
+    /// file (see [`handy_plus_speech::check_file`]).
+    fn own_model_verified(&self, path: &Path) -> bool {
+        handy_plus_speech::check_file(path, &handy_plus_speech::record_path(&self.models_dir))
+            == handy_plus_speech::FileCheck::Verified
+    }
+
+    /// At start: hash a copy of Handy++ Speech that isn't proven yet (placed
+    /// by hand, or cut off mid-hash by a quit), so it counts once it matches.
+    /// A failure is reported like a failed download.
+    pub fn verify_own_model_in_background(self: &Arc<Self>) {
+        let Some(info) = self.get_model_info(handy_plus_speech::MODEL_ID) else {
+            return;
+        };
+        if info.is_downloaded || !self.own_model_on_disk() {
+            return;
+        }
+        let manager = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let model_id = handy_plus_speech::MODEL_ID;
+            if let Err(e) = manager.download_model(model_id).await {
+                error!("Checking {} failed: {}", model_id, e);
+                let _ = manager.app_handle.emit(
+                    "model-download-failed",
+                    serde_json::json!({ "model_id": model_id, "error": e.to_string() }),
+                );
+            }
+        });
+    }
+
+    /// Handy++ Speech's download: prove a copy already on disk, or fetch it
+    /// from Hugging Face and prove that. It counts as downloaded only once
+    /// proven. One at a time: a second caller waits, then finds it proven.
+    async fn download_own_model(
+        &self,
+        model_info: &ModelInfo,
+        repo_id: String,
+        revision: String,
+    ) -> Result<()> {
+        let model_id = model_info.id.clone();
+        let filename = model_info.filename.clone();
+        let _single = self.own_model_lock.lock().await;
+
+        if let Some((path, placed)) = self.own_model_file(&repo_id, &revision, &filename) {
+            self.prove_own_model(&path, placed, &repo_id, &revision, &filename)
+                .await?;
+            self.update_download_status()?;
+            let _ = self.app_handle.emit("model-download-complete", &model_id);
+            return Ok(());
+        }
+        if !handy_plus_speech::source_is_set() {
+            return Err(anyhow::anyhow!(
+                "{} has no download location yet",
+                model_info.name
+            ));
+        }
+
+        {
+            let mut models = self.available_models.lock().unwrap();
+            if let Some(model) = models.get_mut(&model_id) {
+                model.is_downloading = true;
+            }
+        }
+        let cancel_token = CancellationToken::new();
+        self.cancel_flags
+            .lock()
+            .unwrap()
+            .insert(model_id.clone(), cancel_token.clone());
+        let mut cleanup = DownloadCleanup {
+            available_models: &self.available_models,
+            cancel_flags: &self.cancel_flags,
+            model_id: model_id.clone(),
+            disarmed: false,
+        };
+
+        let transfer = FileTransfer {
+            label: &model_id,
+            repo_id: &repo_id,
+            revision: &revision,
+            filename: &filename,
+            mirrors: Vec::new(),
+            progress: ProgressTarget::own(&model_id),
+        };
+        if !self.fetch_hf_file(&transfer, &cancel_token).await? {
+            return Ok(());
+        }
+        let (path, placed) = self
+            .own_model_file(&repo_id, &revision, &filename)
+            .ok_or_else(|| anyhow::anyhow!("{} vanished after download", filename))?;
+        self.prove_own_model(&path, placed, &repo_id, &revision, &filename)
+            .await?;
+
+        cleanup.disarmed = true;
+        self.update_download_status()?;
+        self.cancel_flags.lock().unwrap().remove(&model_id);
+        let _ = self.app_handle.emit("model-download-complete", &model_id);
+        info!("{} downloaded and verified", model_id);
+        Ok(())
+    }
+
+    /// Prove one copy of Handy++ Speech: a wrong size fails at once, a copy
+    /// without a current record is hashed off the main thread (the UI shows
+    /// it as checking). A bad copy we downloaded is deleted so Retry starts
+    /// clean; one placed by hand is left where it is, unused.
+    async fn prove_own_model(
+        &self,
+        path: &Path,
+        placed: bool,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+    ) -> Result<()> {
+        let model_id = handy_plus_speech::MODEL_ID;
+        let record = handy_plus_speech::record_path(&self.models_dir);
+        let matched = match handy_plus_speech::check_file(path, &record) {
+            handy_plus_speech::FileCheck::Verified => return Ok(()),
+            handy_plus_speech::FileCheck::WrongSize => false,
+            handy_plus_speech::FileCheck::NeedsHash => {
+                let _ = self.app_handle.emit("model-verification-started", model_id);
+                let (file, rec) = (path.to_path_buf(), record.clone());
+                let hashed = tokio::task::spawn_blocking(move || {
+                    handy_plus_speech::hash_and_record(&file, &rec)
+                })
+                .await
+                .map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e));
+                let _ = self
+                    .app_handle
+                    .emit("model-verification-completed", model_id);
+                hashed??
+            }
+        };
+        if matched {
+            info!("SHA256 verified for model {}", model_id);
+            return Ok(());
+        }
+        warn!(
+            "{} at {:?} doesn't match the published file",
+            model_id, path
+        );
+        if placed {
+            return Err(anyhow::anyhow!(
+                "{} in the models folder isn't the published file, so it isn't used",
+                filename
+            ));
+        }
+        let _ = Self::delete_hf_cache_file(repo_id, revision, filename);
+        Err(anyhow::anyhow!(
+            "Download verification failed for model {}: file is corrupt. Please retry.",
+            model_id
+        ))
     }
 
     /// The language detector, when `model` needs it for Auto and it isn't on
@@ -2391,6 +2606,9 @@ impl ModelManager {
             // removed before it stay removed, and the entry keeps reading as
             // downloaded while any copy remains.
             let mut deleted = Self::delete_hf_cache_file(repo_id, revision, &model_info.filename)?;
+            if model_id == handy_plus_speech::MODEL_ID {
+                let _ = remove_file_if_present(&handy_plus_speech::record_path(&self.models_dir));
+            }
             // Also remove a models-dir copy (mirror fallback / manual drop-in)
             // and any resumable partial next to it.
             for path in [
@@ -3115,6 +3333,17 @@ mod tests {
         assert_eq!(gguf.filename, "my-gguf-model.gguf");
         assert_eq!(gguf.name, "Friendly GGUF Name");
         assert!(gguf.is_custom);
+
+        // A fine-tune that kept an existing model's name is named after its file.
+        let mut finetune = File::create(models_dir.join("armU-BF16.gguf")).unwrap();
+        finetune
+            .write_all(&build_test_gguf_string_metadata(&[(
+                "general.name",
+                "whisper small",
+            )]))
+            .unwrap();
+        ModelManager::discover_custom_transcribe_models(&models_dir, &mut models).unwrap();
+        assert_eq!(models.get("armU-BF16").unwrap().name, "ArmU BF16");
 
         // Should NOT have discovered hidden, non-model, predefined, partial, or directories
         assert!(!models.contains_key(".hidden-model"));

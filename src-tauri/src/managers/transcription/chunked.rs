@@ -6,6 +6,7 @@ use std::time::Instant;
 use log::info;
 use transcribe_cpp::Transcript;
 
+use super::context::ContextSource;
 use super::{RunSetup, TranscriptionManager};
 use crate::audio_toolkit::chunking::Chunker;
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
@@ -25,13 +26,22 @@ pub(super) struct PendingSetup {
     pub plan: Plan,
     pub info: LoadedInfo,
     pub settings: AppSettings,
+    /// The dictation whose screen context the runs get.
+    pub session: u64,
 }
 
 impl ChunkSetup {
     /// The setup, resolving a pending one with `audio`.
     fn resolve(&mut self, tm: &TranscriptionManager, audio: &[f32]) -> &RunSetup {
         if let Self::Pending(pending) = self {
-            let setup = tm.setup_for(&pending.info, &pending.settings, &pending.plan, audio);
+            // A pending setup belongs to a live recording: its dictation's context.
+            let setup = tm.setup_for(
+                &pending.info,
+                &pending.settings,
+                &pending.plan,
+                audio,
+                &ContextSource::Dictation(pending.session),
+            );
             *self = Self::Ready(Box::new(setup));
         }
         match self {
@@ -147,13 +157,11 @@ impl<'a> ChunkedDecode<'a> {
                 return;
             }
             // The first chunk picks the language for every chunk.
-            let run_options = self.setup.resolve(self.tm, &chunk).run_options.clone();
             let audio_secs = chunk.len() as f64 / 16_000.0;
             let started = Instant::now();
-            match self
-                .tm
-                .run_batch(self.mark, chunk, &run_options, &self.model_id)
-            {
+            let tm = self.tm;
+            let setup = self.setup.resolve(tm, &chunk);
+            match tm.run_batch(self.mark, chunk, setup, &self.model_id) {
                 Ok(transcript) => {
                     self.transcripts.push(transcript);
                     // Real-time factor: audio seconds decoded per second of

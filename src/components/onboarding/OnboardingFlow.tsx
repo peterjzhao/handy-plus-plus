@@ -22,6 +22,7 @@ import { useOnboardingModels } from "./useOnboardingModels";
 import { useModelStore } from "@/stores/modelStore";
 import { moveScreens } from "./screenTransitions";
 import { downloadPick } from "./downloadPick";
+import { HANDY_PLUS_SPEECH_ID } from "@/lib/models/handyPlusSpeech";
 import "./screenTransitions.css";
 
 interface OnboardingFlowProps {
@@ -54,33 +55,53 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const models = useOnboardingModels(store.languages);
   const currentModel = useModelStore((s) => s.currentModel);
   const selectModel = useModelStore((s) => s.selectModel);
+  // Outside debug mode there is one model: no choice, it just downloads.
+  const choosing = preview || (settings?.debug_mode ?? false);
 
   // Once models load: start from an on-disk model if there is one, or flag a
   // download interrupted by a quit. Reads the store since reset() runs first.
+  // Without a choice, Handy++ Speech starts downloading at once, and a
+  // download cut off by a quit or relaunch resumes once by itself.
+  const resumed = useRef(false);
   useEffect(() => {
-    if (preview || !models.offered.length) return;
+    if (preview || !models.offered.length || !settings) return;
     const { downloadId } = useOnboardingStore.getState();
-    if (downloadId) {
-      const model = models.offered.find((m) => m.id === downloadId);
-      if (model && models.downloadState(model).state === "none")
-        store.set({ downloadFailed: true });
-      return;
+    const pick = downloadId ? models.lookup(downloadId) : undefined;
+    if (pick) {
+      const state = models.downloadState(pick).state;
+      const offeredNow = models.offered.some((m) => m.id === pick.id);
+      // Keep a pick that's offered, or one on its way or on disk (debug
+      // mode turned off after it was picked): no second download.
+      if (offeredNow || choosing || state !== "none") {
+        if (offeredNow && state === "none") {
+          if (!choosing && !resumed.current) {
+            resumed.current = true;
+            models.startDownload(pick);
+          } else store.set({ downloadFailed: true });
+        }
+        return;
+      }
     }
     const onDisk = models.offered.filter(
       (m) => models.infoFor(m)?.is_downloaded,
     );
-    if (!onDisk.length) return;
+    if (!onDisk.length) {
+      if (!choosing) startModel(HANDY_PLUS_SPEECH_ID);
+      return;
+    }
     const selected = models.catalogFor(settings?.selected_model ?? "");
     const chosen =
       onDisk.find((m) => m.id === selected?.id) ??
       onDisk.find((m) => models.picks.some((p) => p.model.id === m.id)) ??
       onDisk[0];
     store.set({ downloadId: chosen.id });
-    // Decided once the model list is in.
-  }, [models.offered.length]);
+    // Decided once the model list and settings are in.
+  }, [models.offered.length, !settings]);
 
   // Select the picked model as soon as it's on disk, so Try it can use it.
-  const downloaded = models.offered.find((m) => m.id === store.downloadId);
+  const downloaded = store.downloadId
+    ? models.lookup(store.downloadId)
+    : undefined;
   const downloadedInfo = downloaded && models.infoFor(downloaded);
   useEffect(() => {
     if (preview || !downloadedInfo?.is_downloaded) return;
@@ -126,7 +147,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   if (!permissions.checked) return null;
 
   const steps = STEP_ORDER.filter(
-    (s) => s !== "permissions" || permissions.needed || store.welcomeBack,
+    (s) =>
+      (s !== "permissions" || permissions.needed || store.welcomeBack) &&
+      (s !== "model" || choosing),
   );
   const step = steps.includes(store.step) ? store.step : steps[0];
   const progress = { index: steps.indexOf(step), count: steps.length };
@@ -242,7 +265,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           }
           ready={modelReady}
           download={<DownloadStatus models={models} model={downloaded} />}
-          onChangeModel={() => go("model")}
+          onChangeModel={choosing ? () => go("model") : undefined}
           onEdit={(to) => store.set({ step: to, returnTo: "done" })}
           onBack={() => moveScreens("out", back)}
           onArrive={() => go("done")}

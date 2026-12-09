@@ -1,14 +1,18 @@
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
+use crate::audio_toolkit::audio::GateVerdict;
 use crate::audio_toolkit::VadPolicy;
-use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
-use crate::managers::history::HistoryManager;
+use crate::context::{CaptureOptions, DictationContext, SkipReason};
+use crate::managers::audio::{recording_notice_code, AudioRecordingManager, StoppedRecording};
+use crate::managers::history::{DictationDetails, HistoryManager};
 use crate::managers::model::ModelManager;
+use crate::managers::transcription::context::ContextSlot;
 use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::saved_audio;
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
@@ -16,12 +20,13 @@ use crate::utils::{
     self, show_processing_overlay, show_recording_overlay, show_transcribing_overlay,
 };
 use crate::TranscriptionCoordinator;
-use log::{debug, error, warn};
+use log::{debug, error, info, warn};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -98,6 +103,39 @@ fn finish_without_text(
     emit_transcription_complete(app, empty_outcome(input_silent), sample_count, stop_time);
 }
 
+/// Keeps a press the gate found no speech in under `dropped/`, with its
+/// numbers, on a blocking thread: nothing waits for it, and a failure is only
+/// logged.
+fn keep_dropped_recording(
+    recordings_dir: PathBuf,
+    model_id: Option<String>,
+    recording: StoppedRecording,
+) {
+    let StoppedRecording {
+        ungated, report, ..
+    } = recording;
+    let Some(ungated) = ungated else {
+        return;
+    };
+    if report.verdict != GateVerdict::NoSpeech || report.duration_ms < saved_audio::MIN_DROPPED_MS {
+        return;
+    }
+    let unix_seconds = chrono::Utc::now().timestamp();
+    tauri::async_runtime::spawn_blocking(move || {
+        match saved_audio::save_dropped(
+            &recordings_dir,
+            &ungated,
+            &report,
+            model_id.as_deref(),
+            unix_seconds,
+        ) {
+            Ok(Some(path)) => info!("Kept a recording with no speech found: {}", path.display()),
+            Ok(None) => {}
+            Err(e) => warn!("Could not keep a recording with no speech found: {e:#}"),
+        }
+    });
+}
+
 const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Deadline for the whole post-processing step, retries included. The HTTP
@@ -108,6 +146,11 @@ const POST_PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bumped per recording session, so a late paste from an earlier session
 /// doesn't reset the tray or hide the overlay of a newer one.
 static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
+
+/// The latest recording session; it changes when a new dictation starts.
+pub(crate) fn current_recording_session() -> u64 {
+    RECORDING_SESSION.load(Ordering::SeqCst)
+}
 
 /// Drop guard that finishes the transcription pipeline, including immediate
 /// model unloading on early exits.
@@ -157,10 +200,64 @@ fn strip_think_block(s: &str) -> &str {
     s
 }
 
+/// Replaces every `${name}` in `template` whose name is in `variables`, in
+/// one pass, so a value that itself contains `${...}` (screen text, the
+/// transcript) is never expanded again. Unknown variables are left as written.
+fn substitute_variables(template: &str, variables: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        match after.find('}').and_then(|end| {
+            let name = &after[..end];
+            variables
+                .iter()
+                .find(|(var, _)| *var == name)
+                .map(|(_, value)| (end, *value))
+        }) {
+            Some((end, value)) => {
+                out.push_str(value);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str("${");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The template variables for one transcription: `${output}` plus the
+/// on-screen context's (see `context::prompt::llm_variables`).
+fn template_variables<'a>(
+    output: &'a str,
+    context: &'a [(&'static str, String)],
+) -> Vec<(&'a str, &'a str)> {
+    std::iter::once(("output", output))
+        .chain(context.iter().map(|(name, value)| (*name, value.as_str())))
+        .collect()
+}
+
 /// Build a system prompt from the user's prompt template.
-/// Removes `${output}` placeholder since the transcription is sent as the user message.
-fn build_system_prompt(prompt_template: &str) -> String {
-    prompt_template.replace("${output}", "").trim().to_string()
+/// Removes `${output}` placeholder since the transcription is sent as the user
+/// message, and fills in the context variables.
+fn build_system_prompt(prompt_template: &str, context: &[(&'static str, String)]) -> String {
+    substitute_variables(prompt_template, &template_variables("", context))
+        .trim()
+        .to_string()
+}
+
+/// The legacy (unstructured) prompt: the template with the transcription and
+/// the context variables filled in.
+fn build_legacy_prompt(
+    prompt_template: &str,
+    transcription: &str,
+    context: &[(&'static str, String)],
+) -> String {
+    substitute_variables(prompt_template, &template_variables(transcription, context))
 }
 
 /// Returns `true` when a transcription has no meaningful content to
@@ -221,6 +318,7 @@ enum PostProcessOutcome {
 async fn post_process_transcription(
     settings: &AppSettings,
     transcription: &str,
+    context: &[(&'static str, String)],
 ) -> PostProcessOutcome {
     if is_blank_transcription(transcription) {
         debug!("Post-processing skipped because the transcription is empty");
@@ -296,7 +394,7 @@ async fn post_process_transcription(
     if provider.supports_structured_output {
         debug!("Using structured outputs for provider '{}'", provider.id);
 
-        let system_prompt = build_system_prompt(&prompt);
+        let system_prompt = build_system_prompt(&prompt, context);
         let user_content = transcription.to_string();
 
         // Handle Apple Intelligence separately since it uses native Swift APIs
@@ -411,7 +509,7 @@ async fn post_process_transcription(
     }
 
     // Legacy mode: Replace ${output} variable in the prompt with the actual text
-    let processed_prompt = prompt.replace("${output}", transcription);
+    let processed_prompt = build_legacy_prompt(&prompt, transcription, context);
     debug!("Processed prompt length: {} chars", processed_prompt.len());
 
     match crate::llm_client::send_chat_completion(
@@ -459,8 +557,10 @@ pub(crate) async fn process_transcription_output(
     app: &AppHandle,
     transcription: &str,
     post_process: bool,
+    context: &DictationContext,
 ) -> ProcessedTranscription {
     let settings = get_settings(app);
+    let context_variables = crate::managers::transcription::context::safe_llm_variables(context);
     let mut final_text = transcription.to_string();
     let mut post_processed_text: Option<String> = None;
     let mut post_process_prompt: Option<String> = None;
@@ -470,7 +570,7 @@ pub(crate) async fn process_transcription_output(
         // A reply that's blank once cleaned is no better than none.
         let outcome = match tokio::time::timeout(
             POST_PROCESS_TIMEOUT,
-            post_process_transcription(&settings, &final_text),
+            post_process_transcription(&settings, &final_text, &context_variables),
         )
         .await
         {
@@ -513,6 +613,80 @@ pub(crate) async fn process_transcription_output(
     }
 }
 
+/// Starts reading the screen for dictation `session` on its own thread, into
+/// `slot`. Decoding waits for it only up to the capture deadline.
+fn begin_context_capture(slot: &Arc<ContextSlot>, session: u64, settings: &AppSettings) {
+    if !settings.context_enabled {
+        slot.begin_with(session, DictationContext::skipped(SkipReason::Disabled));
+        return;
+    }
+    let options = CaptureOptions {
+        excluded_bundle_ids: settings.context_excluded_apps.clone(),
+        ..Default::default()
+    };
+    slot.begin(session, options.deadline);
+    let filler = Arc::clone(slot);
+    let spawned = std::thread::Builder::new()
+        .name("screen-context".into())
+        .spawn(move || {
+            filler.start_clock(session);
+            let context = crate::context::collector::capture(&options);
+            debug!(
+                "Screen context for session {}: {}ms, skipped={:?}",
+                session, context.capture_ms, context.skipped
+            );
+            filler.fill(session, context);
+        });
+    if let Err(e) = spawned {
+        warn!("Could not start the screen context capture: {}", e);
+        slot.fill(session, DictationContext::skipped(SkipReason::Timeout));
+    }
+}
+
+/// Handy++: what fitting a dictation to the focused field needs, or `None`
+/// when its screen capture was off or refused at the key press.
+fn paste_fit_for(
+    record: Option<&crate::managers::transcription::context::ContextRecord>,
+) -> Option<utils::PasteFit> {
+    let record = record?;
+    crate::paste_fit::may_read_field(record.context.skipped).then(|| utils::PasteFit {
+        app: record.context.bundle_id.clone(),
+        window_title: record.context.window_title.clone(),
+    })
+}
+
+/// One made-up filler syllable, ignoring punctuation and spaces: what a
+/// model says for noise it was asked to transcribe.
+fn is_filler_syllable(text: &str) -> bool {
+    let core: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation() && !is_cjk_punctuation(*c))
+        .collect();
+    matches!(core.as_str(), "是" | "啊" | "嗯" | "哦" | "呃" | "好")
+}
+
+fn is_cjk_punctuation(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FF0F}' | '\u{FF1A}'..='\u{FF20}' | '\u{FF5B}'..='\u{FF65}' | '…' | '—')
+}
+
+/// History's `context_json` for a dictation: `None` when the user keeps no
+/// context in history.
+fn context_json(
+    save: bool,
+    record: Option<&crate::managers::transcription::context::ContextRecord>,
+) -> Option<String> {
+    if !save {
+        return None;
+    }
+    record.and_then(|record| match serde_json::to_string(record) {
+        Ok(json) => Some(json),
+        Err(e) => {
+            error!("Failed to serialise the screen context: {}", e);
+            None
+        }
+    })
+}
+
 impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
         let start_time = Instant::now();
@@ -525,7 +699,8 @@ impl ShortcutAction for TranscribeAction {
         // Load ASR model and VAD model in parallel
         let kickoff_started = Instant::now();
         // An empty selection has nothing to load; the check below says so.
-        let selected_model = get_settings(app).selected_model;
+        let settings = get_settings(app);
+        let selected_model = settings.selected_model.clone();
         let load_started = !selected_model.is_empty() && tm.initiate_model_load(true);
         let rm_clone = Arc::clone(&rm);
         std::thread::spawn(move || {
@@ -556,14 +731,16 @@ impl ShortcutAction for TranscribeAction {
         }
 
         let binding_id = binding_id.to_string();
-        RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
+        let session = RECORDING_SESSION.fetch_add(1, Ordering::SeqCst) + 1;
+        // First thing once recording is going ahead: the screen as it was
+        // when the key went down. Its own thread, so it adds no latency here.
+        begin_context_capture(&tm.context_slot(), session, &settings);
         let tray_started = Instant::now();
         set_tray_state(app, TrayIconState::Recording);
         let tray_elapsed = tray_started.elapsed();
 
         // Get the microphone mode to determine audio feedback timing
         let plan_started = Instant::now();
-        let settings = get_settings(app);
         let is_always_on = settings.always_on_microphone;
 
         let selected_model_info = app
@@ -592,7 +769,7 @@ impl ShortcutAction for TranscribeAction {
             long_form: false,
         };
         if live_decode(expected_model, settings.long_form_chunking) != LiveDecode::None {
-            tm.start_stream();
+            tm.start_stream(session);
         }
         let plan_elapsed = plan_started.elapsed();
 
@@ -738,6 +915,8 @@ impl ShortcutAction for TranscribeAction {
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
         let post_process = self.post_process;
         let cancel_generation = rm.cancel_generation();
+        // The dictation being stopped; its screen context goes with it.
+        let dictation_session = RECORDING_SESSION.load(Ordering::SeqCst);
 
         tauri::async_runtime::spawn(async move {
             let _guard = FinishGuard(ah.clone(), Arc::clone(&tm));
@@ -747,14 +926,14 @@ impl ShortcutAction for TranscribeAction {
             );
 
             let stop_recording_time = Instant::now();
-            if let Some(samples) = rm.stop_recording(&binding_id, cancel_generation) {
+            if let Some(recording) = rm.stop_recording(&binding_id, cancel_generation) {
                 // Read now: by the time transcribing ends, another take may
                 // have replaced it.
                 let input_silent = rm.last_input_silent();
                 debug!(
                     "Recording stopped and samples retrieved in {:?}, sample count: {}",
                     stop_recording_time.elapsed(),
-                    samples.len()
+                    recording.samples.len()
                 );
 
                 if rm.was_cancelled_since(cancel_generation) {
@@ -765,36 +944,68 @@ impl ShortcutAction for TranscribeAction {
                     return;
                 }
 
-                if samples.is_empty() {
-                    debug!("Recording produced no audio samples; skipping persistence");
+                if recording.samples.is_empty() {
+                    debug!("Recording produced no audio samples; no history entry");
                     // Tear down any streaming worker so its channel doesn't leak
                     // and block the next start_stream.
                     tm.cancel_stream();
+                    keep_dropped_recording(
+                        hm.recordings_dir().to_path_buf(),
+                        tm.get_current_model(),
+                        recording,
+                    );
                     finish_without_text(&ah, input_silent, 0, stop_time);
                 } else {
-                    // Save WAV concurrently with transcription
+                    // Save WAV concurrently with transcription: the whole
+                    // recording before gating and gain, so quiet speech the
+                    // model missed is still kept.
+                    let StoppedRecording {
+                        samples,
+                        ungated,
+                        live_superseded,
+                        silero_kept_nothing,
+                        report,
+                    } = recording;
                     let sample_count = samples.len();
                     let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
                     let wav_path = hm.recordings_dir().join(&file_name);
                     let wav_path_for_verify = wav_path.clone();
-                    let samples_for_wav = samples.clone();
+                    // Moved, not copied: the ungated audio lives only until
+                    // it is written.
+                    let samples_for_wav = ungated.unwrap_or_else(|| samples.clone());
+                    let wav_sample_count = samples_for_wav.len();
+                    let model_id = tm.get_current_model();
                     let wav_handle = tauri::async_runtime::spawn_blocking(move || {
-                        crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                        let saved =
+                            crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav);
+                        if saved.is_ok() {
+                            saved_audio::write_sidecar_or_warn(
+                                &wav_path,
+                                &report,
+                                model_id.as_deref(),
+                            );
+                        }
+                        saved
                     });
+                    if live_superseded {
+                        // The live decode heard the audio before gain; the
+                        // lifted recording is transcribed in batch instead.
+                        tm.cancel_stream();
+                    }
 
                     // Transcribe concurrently with WAV save: the live decode's
                     // result when it has one (all audio was already fed to it),
                     // otherwise a batch run of the samples. A cancel is surfaced
                     // as an error, so it never starts a batch run.
                     let transcription_time = Instant::now();
-                    let transcription_result = tm.transcribe_recording(samples);
+                    let transcription_result = tm.transcribe_recording(samples, dictation_session);
 
                     // Await WAV save and verify
                     let wav_saved = match wav_handle.await {
                         Ok(Ok(())) => {
                             match crate::audio_toolkit::verify_wav_file(
                                 &wav_path_for_verify,
-                                sample_count,
+                                wav_sample_count,
                             ) {
                                 Ok(()) => true,
                                 Err(e) => {
@@ -824,12 +1035,31 @@ impl ShortcutAction for TranscribeAction {
                         Ok(Transcription {
                             text: transcription,
                             language,
+                            raw_text,
+                            context,
                         }) => {
                             debug!(
-                                "Transcription completed in {:?}: '{}'",
+                                "Transcription completed in {:?}: {}",
                                 transcription_time.elapsed(),
                                 utils::redact_text(&transcription)
                             );
+
+                            // Handy++: fixes the user made twice, written in
+                            // right after the custom words (key presses only,
+                            // and only where the watch could see them undone).
+                            let (transcription, replaced) = match ah
+                                .try_state::<Arc<crate::learn::Learner>>()
+                            {
+                                Some(learner) => learner.replace(
+                                    &transcription,
+                                    &get_settings(&ah),
+                                    &context.as_ref().map(|c| c.context.clone()).unwrap_or_else(
+                                        || DictationContext::skipped(SkipReason::NoFocus),
+                                    ),
+                                    crate::learn::TextSource::KeyPress,
+                                ),
+                                None => (transcription, Vec::new()),
+                            };
 
                             if post_process {
                                 if use_streaming_overlay {
@@ -839,7 +1069,15 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
                             let Some(processed) = complete_unless_cancelled(
-                                process_transcription_output(&ah, &transcription, post_process),
+                                process_transcription_output(
+                                    &ah,
+                                    &transcription,
+                                    post_process,
+                                    &context
+                                        .as_ref()
+                                        .map(|c| c.context.clone())
+                                        .unwrap_or_default(),
+                                ),
                                 || rm.was_cancelled_since(cancel_generation),
                             )
                             .await
@@ -858,16 +1096,26 @@ impl ShortcutAction for TranscribeAction {
                             }
 
                             // Save to history if WAV was saved
+                            let mut entry_id = None;
                             if wav_saved {
-                                if let Err(err) = hm.save_entry(
+                                let details = DictationDetails {
+                                    raw_text: Some(raw_text),
+                                    context_json: context_json(
+                                        get_settings(&ah).context_save_history,
+                                        context.as_ref(),
+                                    ),
+                                };
+                                match hm.save_entry(
                                     file_name,
                                     transcription,
                                     post_process,
                                     processed.post_processed_text.clone(),
                                     processed.post_process_prompt.clone(),
                                     language,
+                                    details,
                                 ) {
-                                    error!("Failed to save history entry: {}", err);
+                                    Ok(entry) => entry_id = Some(entry.id),
+                                    Err(err) => error!("Failed to save history entry: {}", err),
                                 }
                             }
 
@@ -885,6 +1133,24 @@ impl ShortcutAction for TranscribeAction {
                                 return;
                             };
 
+                            // Energy-only audio the model turned into one
+                            // filler syllable is noise, not speech: paste
+                            // nothing (history keeps the model's output).
+                            let final_text = if silero_kept_nothing
+                                && is_filler_syllable(&final_text)
+                            {
+                                info!("Energy-only recording gave a lone filler; pasting nothing");
+                                String::new()
+                            } else {
+                                final_text
+                            };
+
+                            if let Some(id) = entry_id {
+                                if let Err(err) = hm.set_final_text(id, &final_text) {
+                                    error!("Failed to record the pasted text: {}", err);
+                                }
+                            }
+
                             if final_text.is_empty() {
                                 finish_without_text(&ah, input_silent, sample_count, stop_time);
                             } else {
@@ -895,6 +1161,24 @@ impl ShortcutAction for TranscribeAction {
                                 // Taken before the paste thread exists, and so
                                 // before the next session can start.
                                 let session = RECORDING_SESSION.load(Ordering::SeqCst);
+                                // Handy++: what fitting the text to the
+                                // field needs.
+                                let fit = paste_fit_for(context.as_ref());
+                                // Handy++: what a correction watch needs once
+                                // the text is in.
+                                let watch =
+                                    entry_id.map(|history_id| crate::learn::PastedDictation {
+                                        history_id,
+                                        pasted: final_text.clone(),
+                                        session,
+                                        context: context
+                                            .as_ref()
+                                            .map(|c| c.context.clone())
+                                            .unwrap_or_else(|| {
+                                                DictationContext::skipped(SkipReason::NoFocus)
+                                            }),
+                                        replaced,
+                                    });
                                 // Off the main thread: paste sleeps between steps, and a
                                 // paste into Handy's own windows needs the main thread free.
                                 std::thread::Builder::new()
@@ -914,7 +1198,7 @@ impl ShortcutAction for TranscribeAction {
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
                                         let (outcome, notice) =
-                                            match utils::paste(final_text, ah_clone.clone()) {
+                                            match utils::paste(final_text, ah_clone.clone(), fit) {
                                                 Ok(utils::PasteOutcome::Pasted) => {
                                                     debug!(
                                                         "Text pasted successfully in {:?}",
@@ -933,6 +1217,9 @@ impl ShortcutAction for TranscribeAction {
                                                             NoticeSource::Dictation,
                                                         )
                                                     });
+                                                    if let Some(watch) = watch {
+                                                        crate::learn::after_paste(&ah_clone, watch);
+                                                    }
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }
                                                 Ok(utils::PasteOutcome::Blocked) => (
@@ -1017,6 +1304,14 @@ impl ShortcutAction for TranscribeAction {
                                     None,
                                     None,
                                     None,
+                                    // The screen context it ran with, if it got that far.
+                                    DictationDetails {
+                                        raw_text: None,
+                                        context_json: context_json(
+                                            get_settings(&ah).context_save_history,
+                                            tm.context_slot().attached(dictation_session).as_ref(),
+                                        ),
+                                    },
                                 ) {
                                     error!("Failed to save failed history entry: {}", save_err);
                                 }
@@ -1113,10 +1408,57 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 #[cfg(test)]
 mod tests {
     use super::{
-        complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
+        build_legacy_prompt, build_system_prompt, complete_unless_cancelled, context_json,
+        is_blank_transcription, is_filler_syllable, non_blank_post_processed_text,
         post_process_transcription, should_use_streaming_overlay, strip_invisible_chars,
         strip_think_block, PostProcessOutcome,
     };
+    use crate::managers::transcription::context::ContextRecord;
+
+    fn screen_variables() -> Vec<(&'static str, String)> {
+        vec![
+            ("app", "Slack".to_string()),
+            ("screen_terms", "Jev, Qwen".to_string()),
+            ("before_cursor", "costs ${output} and ${app}".to_string()),
+        ]
+    }
+
+    #[test]
+    fn structured_prompt_fills_context_variables_and_drops_output() {
+        let prompt = "Fix ${output} for ${app}. Terms: ${screen_terms}. Keep ${unknown}.";
+        assert_eq!(
+            build_system_prompt(prompt, &screen_variables()),
+            "Fix  for Slack. Terms: Jev, Qwen. Keep ${unknown}."
+        );
+        // No context: only ${output} goes, as before.
+        assert_eq!(
+            build_system_prompt("Clean up:\n${output}", &[]),
+            "Clean up:"
+        );
+    }
+
+    #[test]
+    fn legacy_prompt_fills_output_and_context_variables() {
+        let prompt = "In ${app}: ${output} (${unknown}) ${before_cursor}";
+        assert_eq!(
+            build_legacy_prompt(prompt, "ask jeff about ${app}", &screen_variables()),
+            // Values are never expanded again.
+            "In Slack: ask jeff about ${app} (${unknown}) costs ${output} and ${app}"
+        );
+        assert_eq!(build_legacy_prompt("${output}${", "hi", &[]), "hi${");
+    }
+
+    #[test]
+    fn context_json_respects_the_history_setting() {
+        let record = ContextRecord::default();
+        assert_eq!(context_json(false, Some(&record)), None);
+        assert_eq!(context_json(true, None), None);
+        let json = context_json(true, Some(&record)).expect("serialised");
+        assert!(
+            json.contains("\"context\"") && json.contains("\"asr\""),
+            "{json}"
+        );
+    }
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
     use std::io::{Read, Write};
@@ -1164,7 +1506,7 @@ mod tests {
     }
 
     fn run_post_process(settings: &AppSettings, transcription: &str) -> PostProcessOutcome {
-        tauri::async_runtime::block_on(post_process_transcription(settings, transcription))
+        tauri::async_runtime::block_on(post_process_transcription(settings, transcription, &[]))
     }
 
     #[test]
@@ -1303,5 +1645,15 @@ mod tests {
         assert!(!should_use_streaming_overlay(OverlayStyle::Live, false));
         assert!(!should_use_streaming_overlay(OverlayStyle::Minimal, true));
         assert!(!should_use_streaming_overlay(OverlayStyle::None, true));
+    }
+
+    #[test]
+    fn a_lone_filler_syllable_is_recognised_and_words_are_not() {
+        for text in ["是。", " 嗯 ", "好!", "啊…", "呃，"] {
+            assert!(is_filler_syllable(text), "{text}");
+        }
+        for text in ["是的", "好的。", "Yes.", "", "嗯嗯"] {
+            assert!(!is_filler_syllable(text), "{text}");
+        }
     }
 }

@@ -67,9 +67,18 @@ const waitFor = (model: CatalogModel, tier: MachineTier): number | undefined =>
 export const geoMean = (xs: number[]) =>
   Math.exp(xs.reduce((a, x) => a + Math.log(x), 0) / xs.length);
 
-/** No curated model hears this language well (under 20% errors). */
-export const isWeakLanguage = (language: string): boolean => {
-  const errors = CURATED_ASR.filter((m) => modelMatchesLanguage(m, language))
+/**
+ * None of `models` (the offered ones) hears this language well (under 20%
+ * errors). A model with no benchmark results at all (Handy++ Speech) counts
+ * by whether it lists the language.
+ */
+export const isWeakLanguage = (
+  language: string,
+  models: readonly CatalogModel[] = CURATED_ASR,
+): boolean => {
+  const hearing = models.filter((m) => modelMatchesLanguage(m, language));
+  if (hearing.some((m) => !catalog.data.results[m.id])) return false;
+  const errors = hearing
     .map((m) => errorFor(m, language))
     .filter((e): e is number => e != null);
   return !errors.length || Math.min(...errors) >= M.maxLanguageErrorPercent;

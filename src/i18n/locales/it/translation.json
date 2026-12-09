@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Ottimizzato per il mandarino taiwanese. Supporto per il code-switching."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Ottimizzato per la dettatura"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Cronologia",
         "experimental": "Sperimentale"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Funzionalità Sperimentali",
         "description": "Abilita le funzionalità sperimentali ancora in fase di sviluppo."
@@ -523,7 +538,8 @@
           "description": "Mostra un feedback visivo in sovrimpressione durante la registrazione e la trascrizione. Su Linux si raccomanda 'Nessuna'.",
           "options": {
             "bottom": "In basso",
-            "top": "In alto"
+            "top": "In alto",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Mostra di più",
       "showLess": "Mostra di meno",
       "dropTitle": "Rilascia per trascrivere",
-      "dropDescription": "Comparirà nella cronologia."
+      "dropDescription": "Comparirà nella cronologia.",
+      "edit": "Correggi il testo",
+      "markRight": "Segna come corretto",
+      "unmarkRight": "Rimuovi il segno",
+      "saveCorrection": "Salva",
+      "cancelEdit": "Annulla",
+      "correctionError": "Impossibile salvare la correzione.",
+      "reviewError": "Impossibile aggiornare la voce.",
+      "retranscribeReviewed": "Rimuovi il segno per ritrascrivere",
+      "retranscribeCorrected": "Le voci corrette non possono essere ritrascritte",
+      "nothingSaid": "Niente di detto",
+      "edited": "Modificato",
+      "acceptEdit": "Accetta la modifica",
+      "discardEdit": "Scarta la modifica"
     },
     "debug": {
       "title": "Debug",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Il microfono ha inviato solo silenzio. Verifica che non sia disattivato o scegli un altro microfono in Impostazioni.",
     "recordingFailedTitle": "Impossibile avviare la registrazione",
     "modelLoadFailed": "Handy non è riuscito a caricare questo modello. Riprova o scegline un altro.",
+    "modelLoadFailedOneModel": "Handy non è riuscito a caricare il modello vocale. Riprova o scaricalo di nuovo in Impostazioni > Modelli.",
     "modelLoadFailedTitle": "Impossibile caricare il modello",
     "noModelSelected": "Scarica o scegli un modello in Impostazioni > Modelli.",
+    "noModelSelectedOneModel": "Scarica il modello vocale in Impostazioni > Modelli.",
     "noModelSelectedTitle": "Nessun modello selezionato",
     "modelDownloadFailed": "Download non riuscito",
     "pasteFailedTitle": "Impossibile incollare il testo",

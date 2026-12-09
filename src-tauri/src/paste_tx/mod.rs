@@ -189,7 +189,9 @@ pub(crate) fn send_chord(
 /// been published when the platform transaction cannot start, in which case
 /// the caller should fall back to the legacy paste path. On `Ok`, publishing
 /// and chord injection have completed and the guarded restore (plus
-/// auto-submit) finishes asynchronously.
+/// auto-submit) finishes asynchronously. `keep_on_clipboard` is the text
+/// left on the clipboard afterwards ("copy to clipboard"); `None` restores
+/// what was there.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn try_reliable_paste(
     text: &str,
@@ -198,7 +200,7 @@ pub(crate) fn try_reliable_paste(
     enigo: &mut enigo::Enigo,
     auto_submit: bool,
     auto_submit_key: crate::settings::AutoSubmitKey,
-    clipboard_handling: crate::settings::ClipboardHandling,
+    keep_on_clipboard: Option<&str>,
 ) -> Result<(), String> {
     platform::run(
         text,
@@ -207,7 +209,7 @@ pub(crate) fn try_reliable_paste(
         enigo,
         auto_submit,
         auto_submit_key,
-        clipboard_handling,
+        keep_on_clipboard,
     )
 }
 

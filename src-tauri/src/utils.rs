@@ -12,14 +12,11 @@ pub use crate::clipboard::*;
 pub use crate::overlay::*;
 pub use crate::tray::*;
 
-/// Preserve diagnostic text in development builds, but redact it in releases.
-/// Do not use for secrets such as API keys, which must always be redacted.
-pub fn redact_text(text: &str) -> &str {
-    if cfg!(debug_assertions) {
-        text
-    } else {
-        "[REDACTED]"
-    }
+/// What a log line shows in place of text the user dictated, typed or had on
+/// screen: its length, never the text, in every build. The fork runs debug
+/// builds day to day, so a debug-only exception would log it.
+pub fn redact_text(text: &str) -> String {
+    format!("[{} chars]", text.chars().count())
 }
 
 /// Main window's opening and minimum page size, in logical pixels.

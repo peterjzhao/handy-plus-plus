@@ -14,6 +14,8 @@ import { AppLanguageMenu } from "../AppLanguageMenu";
 import { useOnboardingStore } from "../onboardingStore";
 import { CHINESE_SCRIPTS, isChinese } from "@/lib/utils/languageSuggestions";
 import { CURATED_ASR, isWeakLanguage } from "@/lib/models/catalog";
+import { offeredModels } from "@/lib/models/handyPlusSpeech";
+import { useSettingsStore } from "@/stores/settingsStore";
 import { modelMatchesLanguage } from "@handy-computer/models";
 import { getSupportedLanguage } from "@/i18n";
 import { languageList } from "@/lib/constants/languages";
@@ -57,7 +59,9 @@ export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
 
   const ui = i18n.language;
   const chinese = languages.filter(isChinese);
-  const weak = languages.filter(isWeakLanguage);
+  const debug = useSettingsStore((s) => s.settings?.debug_mode ?? false);
+  const offered = offeredModels(debug);
+  const weak = languages.filter((l) => isWeakLanguage(l, offered));
 
   const hint = !languages.length
     ? t("onboarding.welcome.hint.pickOne")

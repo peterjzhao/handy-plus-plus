@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "대만 만다린에 최적화. 코드 스위칭 지원."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "받아쓰기에 맞게 조정됨"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "히스토리",
         "experimental": "실험적"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "실험적 기능",
         "description": "개발 중인 실험적 기능을 활성화합니다."
@@ -523,7 +538,8 @@
           "description": "녹음 및 전사 중 시각적 피드백 오버레이를 표시합니다. Linux에서는 '없음'을 권장합니다.",
           "options": {
             "bottom": "하단",
-            "top": "상단"
+            "top": "상단",
+            "notch": "노치"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "더 보기",
       "showLess": "간략히 보기",
       "dropTitle": "놓아서 받아쓰기",
-      "dropDescription": "기록에 표시됩니다."
+      "dropDescription": "기록에 표시됩니다.",
+      "edit": "텍스트 수정",
+      "markRight": "올바름으로 표시",
+      "unmarkRight": "표시 해제",
+      "saveCorrection": "저장",
+      "cancelEdit": "취소",
+      "correctionError": "수정 내용을 저장하지 못했습니다.",
+      "reviewError": "항목을 업데이트하지 못했습니다.",
+      "retranscribeReviewed": "다시 전사하려면 표시를 해제하세요",
+      "retranscribeCorrected": "수정된 항목은 다시 전사할 수 없습니다",
+      "nothingSaid": "말한 내용 없음",
+      "edited": "편집됨",
+      "acceptEdit": "편집 적용",
+      "discardEdit": "편집 삭제"
     },
     "debug": {
       "title": "디버그",
@@ -946,8 +975,10 @@
     "microphoneSilent": "마이크에서 무음만 들어왔습니다. 음소거되어 있지 않은지 확인하거나 설정에서 다른 마이크를 선택하세요.",
     "recordingFailedTitle": "녹음을 시작하지 못했습니다",
     "modelLoadFailed": "이 모델을 불러오지 못했습니다. 다시 시도하거나 다른 모델을 선택하세요.",
+    "modelLoadFailedOneModel": "음성 모델을 불러오지 못했습니다. 다시 시도하거나 설정 > 모델에서 다시 다운로드하세요.",
     "modelLoadFailedTitle": "모델을 불러오지 못했습니다",
     "noModelSelected": "설정 > 모델에서 모델을 다운로드하거나 선택하세요.",
+    "noModelSelectedOneModel": "설정 > 모델에서 음성 모델을 다운로드하세요.",
     "noModelSelectedTitle": "선택된 모델이 없습니다",
     "modelDownloadFailed": "다운로드 실패",
     "pasteFailedTitle": "텍스트 붙여넣기 실패",

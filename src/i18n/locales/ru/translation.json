@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Оптимизирована для тайваньского мандаринского. Поддержка переключения языков."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Настроена для диктовки"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "История",
         "experimental": "Экспериментальное"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Экспериментальные функции",
         "description": "Включить экспериментальные функции, которые находятся в разработке."
@@ -523,7 +538,8 @@
           "description": "Отображение индикатора визуальной обратной связи во время записи и транскрипции. В Linux рекомендуется выбрать «Нет».",
           "options": {
             "bottom": "Снизу",
-            "top": "Сверху"
+            "top": "Сверху",
+            "notch": "Вырез"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Показать больше",
       "showLess": "Показать меньше",
       "dropTitle": "Отпустите, чтобы расшифровать",
-      "dropDescription": "Он появится в истории."
+      "dropDescription": "Он появится в истории.",
+      "edit": "Исправить текст",
+      "markRight": "Отметить как верное",
+      "unmarkRight": "Снять отметку",
+      "saveCorrection": "Сохранить",
+      "cancelEdit": "Отмена",
+      "correctionError": "Не удалось сохранить исправление.",
+      "reviewError": "Не удалось обновить запись.",
+      "retranscribeReviewed": "Снимите отметку, чтобы расшифровать заново",
+      "retranscribeCorrected": "Исправленные записи нельзя расшифровать заново",
+      "nothingSaid": "Ничего не сказано",
+      "edited": "Изменено",
+      "acceptEdit": "Принять правку",
+      "discardEdit": "Отбросить правку"
     },
     "debug": {
       "title": "Отлаживать",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Микрофон передаёт только тишину. Проверьте, не отключён ли звук, или выберите другой микрофон в Настройках.",
     "recordingFailedTitle": "Не удалось начать запись",
     "modelLoadFailed": "Handy не удалось загрузить эту модель. Повторите попытку или выберите другую.",
+    "modelLoadFailedOneModel": "Handy не удалось загрузить речевую модель. Повторите попытку или скачайте её заново в разделе Настройки > Модели.",
     "modelLoadFailedTitle": "Не удалось загрузить модель",
     "noModelSelected": "Скачайте или выберите модель в разделе Настройки > Модели.",
+    "noModelSelectedOneModel": "Скачайте речевую модель в разделе Настройки > Модели.",
     "noModelSelectedTitle": "Модель не выбрана",
     "modelDownloadFailed": "Ошибка загрузки",
     "pasteFailedTitle": "Не удалось вставить текст",

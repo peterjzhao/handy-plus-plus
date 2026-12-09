@@ -1,6 +1,11 @@
 import type { TFunction } from "i18next";
 import { platform } from "@tauri-apps/plugin-os";
 import type { NoticeCode } from "@/bindings";
+import { useSettingsStore } from "@/stores/settingsStore";
+
+/** Outside debug mode there is one model: nothing to choose, only to download. */
+const oneModel = () =>
+  !(useSettingsStore.getState().settings?.debug_mode ?? false);
 
 interface NoticeDisplay {
   title: string;
@@ -41,11 +46,21 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   },
   ModelLoadFailed: {
     title: "errors.modelLoadFailedTitle",
-    explanation: (t) => t("errors.modelLoadFailed"),
+    explanation: (t) =>
+      t(
+        oneModel()
+          ? "errors.modelLoadFailedOneModel"
+          : "errors.modelLoadFailed",
+      ),
   },
   NoModelSelected: {
     title: "errors.noModelSelectedTitle",
-    explanation: (t) => t("errors.noModelSelected"),
+    explanation: (t) =>
+      t(
+        oneModel()
+          ? "errors.noModelSelectedOneModel"
+          : "errors.noModelSelected",
+      ),
   },
   PostProcessFailed: {
     title: "errors.postProcessFailedTitle",

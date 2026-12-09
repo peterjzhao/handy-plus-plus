@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "ताइवानी मन्डारिनका लागि अनुकूलित। कोड-स्विचिङ समर्थन।"
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "डिक्टेसनका लागि मिलाइएको"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "हिस्ट्री",
         "experimental": "प्रयोगात्मक"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "प्रयोगात्मक सुविधाहरू",
         "description": "अझै विकासमा रहेका प्रयोगात्मक सुविधाहरू अन गर्नुहोस्।"
@@ -523,7 +538,8 @@
           "description": "रेकर्डिङ र ट्रान्सक्रिप्सनका बेला ओभरले स्क्रिनमा कहाँ देखिन्छ।",
           "options": {
             "bottom": "तल",
-            "top": "माथि"
+            "top": "माथि",
+            "notch": "नच"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "थप देखाउनुहोस्",
       "showLess": "कम देखाउनुहोस्",
       "dropTitle": "ट्रान्सक्राइब गर्न छोड्नुहोस्",
-      "dropDescription": "यो इतिहासमा देखिनेछ।"
+      "dropDescription": "यो इतिहासमा देखिनेछ।",
+      "edit": "पाठ सच्याउनुहोस्",
+      "markRight": "सही भनी चिन्ह लगाउनुहोस्",
+      "unmarkRight": "सही चिन्ह हटाउनुहोस्",
+      "saveCorrection": "सुरक्षित गर्नुहोस्",
+      "cancelEdit": "रद्द गर्नुहोस्",
+      "correctionError": "सुधार सुरक्षित गर्न सकिएन।",
+      "reviewError": "प्रविष्टि अद्यावधिक गर्न सकिएन।",
+      "retranscribeReviewed": "फेरि ट्रान्सक्राइब गर्न चिन्ह हटाउनुहोस्",
+      "retranscribeCorrected": "सच्याइएका प्रविष्टिहरू फेरि ट्रान्सक्राइब गर्न सकिँदैन",
+      "nothingSaid": "केही भनिएन",
+      "edited": "सम्पादित",
+      "acceptEdit": "सम्पादन स्वीकार गर्नुहोस्",
+      "discardEdit": "सम्पादन हटाउनुहोस्"
     },
     "debug": {
       "title": "डिबग",
@@ -946,8 +975,10 @@
     "microphoneSilent": "तपाईंको माइक्रोफोनले मौनता मात्र पठायो। यो म्युट छैन भनी जाँच गर्नुहोस्, वा सेटिङहरूमा अर्को माइक्रोफोन छान्नुहोस्।",
     "recordingFailedTitle": "रेकर्डिङ सुरु गर्न सकिएन",
     "modelLoadFailed": "Handy ले यो मोडेल लोड गर्न सकेन। फेरि प्रयास गर्नुहोस् वा अर्को मोडेल छान्नुहोस्।",
+    "modelLoadFailedOneModel": "Handy ले स्पीच मोडेल लोड गर्न सकेन। फेरि प्रयास गर्नुहोस् वा सेटिङहरू > मोडेलहरूमा गएर फेरि डाउनलोड गर्नुहोस्।",
     "modelLoadFailedTitle": "मोडेल लोड गर्न सकिएन",
     "noModelSelected": "सेटिङहरू > मोडेलहरूमा गएर मोडेल डाउनलोड गर्नुहोस् वा छान्नुहोस्।",
+    "noModelSelectedOneModel": "सेटिङहरू > मोडेलहरूमा गएर स्पीच मोडेल डाउनलोड गर्नुहोस्।",
     "noModelSelectedTitle": "कुनै मोडेल छानिएको छैन",
     "modelDownloadFailed": "डाउनलोड असफल भयो",
     "pasteFailedTitle": "टेक्स्ट पेस्ट गर्न सकिएन",

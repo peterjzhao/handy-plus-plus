@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Tayvan Mandarin Çincesi için optimize edilmiş. Dil değiştirme desteği."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Dikte için ayarlandı"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Geçmiş",
         "experimental": "Deneysel"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Deneysel Özellikler",
         "description": "Hala geliştirme aşamasında olan deneysel özellikleri etkinleştir."
@@ -523,7 +538,8 @@
           "description": "Ekran katmanının kayıt ve transkripsiyon sırasında nerede görüneceğini belirler.",
           "options": {
             "bottom": "Alt",
-            "top": "Üst"
+            "top": "Üst",
+            "notch": "Çentik"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Daha fazla göster",
       "showLess": "Daha az göster",
       "dropTitle": "Yazıya dökmek için bırakın",
-      "dropDescription": "Geçmiş'te görünecek."
+      "dropDescription": "Geçmiş'te görünecek.",
+      "edit": "Metni düzelt",
+      "markRight": "Doğru olarak işaretle",
+      "unmarkRight": "İşareti kaldır",
+      "saveCorrection": "Kaydet",
+      "cancelEdit": "İptal",
+      "correctionError": "Düzeltme kaydedilemedi.",
+      "reviewError": "Kayıt güncellenemedi.",
+      "retranscribeReviewed": "Yeniden yazıya dökmek için işareti kaldırın",
+      "retranscribeCorrected": "Düzeltilmiş kayıtlar yeniden yazıya dökülemez",
+      "nothingSaid": "Hiçbir şey söylenmedi",
+      "edited": "Düzenlendi",
+      "acceptEdit": "Düzenlemeyi kabul et",
+      "discardEdit": "Düzenlemeyi at"
     },
     "debug": {
       "title": "Hata Ayıklama",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Mikrofonunuz yalnızca sessizlik gönderdi. Sesinin kapalı olmadığını kontrol edin veya Ayarlar'dan başka bir mikrofon seçin.",
     "recordingFailedTitle": "Kayıt başlatılamadı",
     "modelLoadFailed": "Handy bu modeli yükleyemedi. Yeniden deneyin veya başka bir model seçin.",
+    "modelLoadFailedOneModel": "Handy konuşma modelini yükleyemedi. Yeniden deneyin veya Ayarlar > Modeller bölümünden tekrar indirin.",
     "modelLoadFailedTitle": "Model yüklenemedi",
     "noModelSelected": "Ayarlar > Modeller bölümünden bir model indirin veya seçin.",
+    "noModelSelectedOneModel": "Konuşma modelini Ayarlar > Modeller bölümünden indirin.",
     "noModelSelectedTitle": "Model seçilmedi",
     "modelDownloadFailed": "İndirme başarısız oldu",
     "pasteFailedTitle": "Metin yapıştırılamadı",

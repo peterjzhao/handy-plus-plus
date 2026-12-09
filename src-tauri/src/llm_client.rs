@@ -368,6 +368,13 @@ fn sanitized_url_for_log(url: &str) -> String {
         .unwrap_or_else(|_| "<invalid URL>".to_string())
 }
 
+/// A provider's error reply as its size, for error strings and the log. The
+/// reply itself is never kept: providers can echo the request, which holds the
+/// transcript and the screen context.
+fn reply_size(reply: &str) -> String {
+    format!("{} byte reply", reply.len())
+}
+
 fn report_reqwest_error(context: &str, error: &reqwest::Error) -> String {
     let kinds = reqwest_error_kinds(error);
     let url = error
@@ -521,8 +528,9 @@ pub async fn send_chat_completion_with_schema(
             report_reqwest_error("Failed to read reasoning rejection response", &e)
         });
         info!(
-            "Endpoint rejected request with reasoning disabled (status {}): {}. Retrying without reasoning fields",
-            status, error_text
+            "Endpoint rejected request with reasoning disabled (status {}, {}). Retrying without reasoning fields",
+            status,
+            reply_size(&error_text)
         );
 
         request_body.reasoning = ReasoningParams::default();
@@ -555,8 +563,9 @@ pub async fn send_chat_completion_with_schema(
             .await
             .unwrap_or_else(|e| report_reqwest_error("Failed to read API error response", &e));
         return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
+            "API request failed with status {} ({})",
+            status,
+            reply_size(&error_text)
         ));
     }
 
@@ -626,8 +635,9 @@ async fn send_anthropic_message(
             .await
             .unwrap_or_else(|e| report_reqwest_error("Failed to read API error response", &e));
         return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
+            "API request failed with status {} ({})",
+            status,
+            reply_size(&error_text)
         ));
     }
 
@@ -681,8 +691,9 @@ pub async fn fetch_models(
             .await
             .unwrap_or_else(|e| report_reqwest_error("Failed to read model list error", &e));
         return Err(format!(
-            "Model list request failed ({}): {}",
-            status, error_text
+            "Model list request failed ({}, {})",
+            status,
+            reply_size(&error_text)
         ));
     }
 

@@ -585,6 +585,10 @@
   text-align: start;
   cursor: pointer;
 }
+/* A row with nothing to change (one model, no choice). */
+.try-panel-row.is-static {
+  cursor: default;
+}
 button.try-panel-row:hover,
 button.try-panel-row:focus-visible {
   background: var(--color-wash);

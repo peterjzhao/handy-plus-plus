@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "ताइवानी मैंडरिन के लिए ऑप्टिमाइज़ किया गया. कोड-स्विचिंग की सुविधा."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "डिक्टेशन के लिए ट्यून किया गया"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "इतिहास",
         "experimental": "प्रायोगिक"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "प्रायोगिक सुविधाएं",
         "description": "ऐसी प्रायोगिक सुविधाएं चालू करें जो अभी बन रही हैं."
@@ -523,7 +538,8 @@
           "description": "रिकॉर्डिंग और ट्रांसक्रिप्शन के दौरान ओवरले स्क्रीन पर कहां दिखे.",
           "options": {
             "bottom": "नीचे",
-            "top": "ऊपर"
+            "top": "ऊपर",
+            "notch": "नॉच"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "और दिखाएँ",
       "showLess": "कम दिखाएँ",
       "dropTitle": "ट्रांसक्राइब करने के लिए छोड़ें",
-      "dropDescription": "यह इतिहास में दिखाई देगा।"
+      "dropDescription": "यह इतिहास में दिखाई देगा।",
+      "edit": "टेक्स्ट सुधारें",
+      "markRight": "सही के रूप में चिह्नित करें",
+      "unmarkRight": "सही का चिह्न हटाएँ",
+      "saveCorrection": "सहेजें",
+      "cancelEdit": "रद्द करें",
+      "correctionError": "सुधार सहेजा नहीं जा सका।",
+      "reviewError": "प्रविष्टि अपडेट नहीं की जा सकी।",
+      "retranscribeReviewed": "फिर से ट्रांसक्राइब करने के लिए चिह्न हटाएँ",
+      "retranscribeCorrected": "सुधारी गई प्रविष्टियाँ फिर से ट्रांसक्राइब नहीं की जा सकतीं",
+      "nothingSaid": "कुछ नहीं कहा गया",
+      "edited": "संपादित",
+      "acceptEdit": "संपादन स्वीकारें",
+      "discardEdit": "संपादन हटाएँ"
     },
     "debug": {
       "title": "डिबग",
@@ -946,8 +975,10 @@
     "microphoneSilent": "आपके माइक्रोफ़ोन से केवल खामोशी आई। देखें कि वह म्यूट तो नहीं है, या सेटिंग में कोई दूसरा माइक्रोफ़ोन चुनें।",
     "recordingFailedTitle": "रिकॉर्डिंग शुरू नहीं हो सकी",
     "modelLoadFailed": "Handy इस मॉडल को लोड नहीं कर सका। फिर से कोशिश करें या कोई दूसरा मॉडल चुनें।",
+    "modelLoadFailedOneModel": "Handy स्पीच मॉडल लोड नहीं कर सका। फिर से कोशिश करें या सेटिंग > मॉडल में इसे दोबारा डाउनलोड करें।",
     "modelLoadFailedTitle": "मॉडल लोड नहीं हो सका",
     "noModelSelected": "सेटिंग > मॉडल में कोई मॉडल डाउनलोड करें या चुनें।",
+    "noModelSelectedOneModel": "सेटिंग > मॉडल में स्पीच मॉडल डाउनलोड करें।",
     "noModelSelectedTitle": "कोई मॉडल नहीं चुना गया",
     "modelDownloadFailed": "डाउनलोड विफल रहा",
     "pasteFailedTitle": "टेक्स्ट पेस्ट नहीं हो सका",

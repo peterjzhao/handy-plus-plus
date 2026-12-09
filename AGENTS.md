@@ -2,6 +2,11 @@
 
 This file provides guidance to AI coding assistants working with code in this repository.
 
+**This checkout is Handy++, a personal fork.** Start with `docs/handy-plus/local/MILESTONE.md` if
+it exists (the owner's local working record, git-ignored); otherwise read
+[docs/handy-plus/STATUS.md](docs/handy-plus/STATUS.md): goal, decisions, what has landed and what
+is open. Trunk is `handy-plus`; never push to `origin` (upstream).
+
 ## Development Commands
 
 **Prerequisites:**
@@ -250,12 +255,8 @@ See the [Troubleshooting](README.md#troubleshooting) section in README.md.
 
 ## GitHub workflow for AI coding assistants
 
-**MANDATORY. Before opening any PR, issue, or discussion in this repo: you MUST read the relevant template file and follow it strictly.** That includes sections that look "ceremonial" — checklists, AI Assistance disclosures, "Human Written Description". A generic Summary/Test-plan layout is not acceptable.
-
-- **Opening a PR:** Read [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md). Every section listed there is mandatory. If a section requires a human-written paragraph (e.g. "Human Written Description"), leave a clear TODO placeholder and ask the human contributor to fill it in — do not invent their voice.
-- **Opening an issue:** Read [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Blank issues are disabled; pick the right template (`bug_report.md` for bugs). Feature requests do not belong in issues — they go to [Discussions](https://github.com/cjpais/Handy/discussions) (see `.github/ISSUE_TEMPLATE/config.yml`).
-- **Proposing a feature:** Handy is under a feature freeze. New features require community support gathered in [Discussions](https://github.com/cjpais/Handy/discussions) before any PR is opened — see the PR template's "Community Feedback" section.
-- **Translations:** Follow [CONTRIBUTING_TRANSLATIONS.md](CONTRIBUTING_TRANSLATIONS.md).
-- **Full contributor workflow:** [CONTRIBUTING.md](CONTRIBUTING.md).
+This repo is Handy++, a personal fork of [cjpais/Handy](https://github.com/cjpais/Handy). Never push
+to, or open issues or PRs against, upstream from here; changes for upstream go through upstream's
+own contribution process, from a separate checkout.
 
 **Commits:** Use conventional commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`). Focus the message on _why_, not _what_.

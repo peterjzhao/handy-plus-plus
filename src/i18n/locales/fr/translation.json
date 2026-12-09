@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Optimisé pour le mandarin taïwanais. Prise en charge de l'alternance codique."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Adapté à la dictée"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historique",
         "experimental": "Expérimental"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Fonctionnalités Expérimentales",
         "description": "Activer les fonctionnalités expérimentales encore en développement."
@@ -523,7 +538,8 @@
           "description": "Afficher un retour visuel pendant l'enregistrement et la transcription. Sur Linux, 'Aucune' est recommandé.",
           "options": {
             "bottom": "Bas",
-            "top": "Haut"
+            "top": "Haut",
+            "notch": "Encoche"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Afficher plus",
       "showLess": "Afficher moins",
       "dropTitle": "Déposez pour transcrire",
-      "dropDescription": "Il apparaîtra dans l'historique."
+      "dropDescription": "Il apparaîtra dans l'historique.",
+      "edit": "Corriger le texte",
+      "markRight": "Marquer comme correct",
+      "unmarkRight": "Retirer la marque",
+      "saveCorrection": "Enregistrer",
+      "cancelEdit": "Annuler",
+      "correctionError": "Impossible d'enregistrer la correction.",
+      "reviewError": "Impossible de mettre à jour l'entrée.",
+      "retranscribeReviewed": "Retirez la marque pour retranscrire",
+      "retranscribeCorrected": "Les entrées corrigées ne peuvent pas être retranscrites",
+      "nothingSaid": "Rien de dit",
+      "edited": "Modifié",
+      "acceptEdit": "Accepter la modification",
+      "discardEdit": "Ignorer la modification"
     },
     "debug": {
       "title": "Débogage",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Votre microphone n'envoie que du silence. Vérifiez qu'il n'est pas coupé, ou choisissez un autre microphone dans Paramètres.",
     "recordingFailedTitle": "Échec de l'enregistrement",
     "modelLoadFailed": "Handy n'a pas pu charger ce modèle. Réessayez ou choisissez-en un autre.",
+    "modelLoadFailedOneModel": "Handy n'a pas pu charger le modèle vocal. Réessayez ou téléchargez-le à nouveau dans Paramètres > Modèles.",
     "modelLoadFailedTitle": "Échec du chargement du modèle",
     "noModelSelected": "Téléchargez ou choisissez un modèle dans Paramètres > Modèles.",
+    "noModelSelectedOneModel": "Téléchargez le modèle vocal dans Paramètres > Modèles.",
     "noModelSelectedTitle": "Aucun modèle sélectionné",
     "modelDownloadFailed": "Échec du téléchargement",
     "pasteFailedTitle": "Échec du collage du texte",

@@ -41,6 +41,12 @@ pub trait VoiceActivityDetector: Send + Sync {
         Ok(self.push_frame(frame)?.is_speech())
     }
 
+    /// The underlying detector's own verdict on one frame, by its threshold
+    /// and without any smoothing (pre-roll, onset, hangover) around it.
+    fn frame_is_voice(&mut self, frame: &[f32]) -> Result<bool> {
+        self.is_voice(frame)
+    }
+
     /// Set the post-speech hangover tail (in backend-sized frames) applied to
     /// subsequent frames. Detectors without a smoothing tail can ignore this.
     fn set_hangover_frames(&mut self, _frames: usize) {}
@@ -91,10 +97,12 @@ pub struct VadTailReport {
 }
 
 mod earshot;
+mod energy;
 mod silero;
 mod smoothed;
 
 pub use earshot::EarshotVad;
+pub use energy::{EnergyDetector, EnergyFrame, MARGIN_DB as ENERGY_MARGIN_DB};
 pub use silero::SileroVad;
 pub use smoothed::SmoothedVad;
 

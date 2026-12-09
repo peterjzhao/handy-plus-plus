@@ -30,7 +30,8 @@ interface TrayPanelProps {
   atLogin: boolean;
   onAtLogin: (on: boolean) => void;
   onChangeLanguages: () => void;
-  onChangeModel: () => void;
+  /** None when there's no model to choose. */
+  onChangeModel?: () => void;
   /** Where the tail meets the icon, from the panel's inline-end edge. */
   tailAt: number;
   style?: React.CSSProperties;
@@ -122,22 +123,33 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
         <span className="try-panel-value">{languagesText}</span>
         <Chevron />
       </button>
-      <button
-        type="button"
-        className="try-panel-row"
-        aria-label={t("onboarding.done.panel.changeModel", {
-          model: modelName,
-        })}
-        onClick={onChangeModel}
-      >
-        <span className="try-panel-label">
-          {t("onboarding.done.panel.model")}
-        </span>
-        <span className="try-panel-value" title={modelName}>
-          {modelName}
-        </span>
-        <Chevron />
-      </button>
+      {onChangeModel ? (
+        <button
+          type="button"
+          className="try-panel-row"
+          aria-label={t("onboarding.done.panel.changeModel", {
+            model: modelName,
+          })}
+          onClick={onChangeModel}
+        >
+          <span className="try-panel-label">
+            {t("onboarding.done.panel.model")}
+          </span>
+          <span className="try-panel-value" title={modelName}>
+            {modelName}
+          </span>
+          <Chevron />
+        </button>
+      ) : (
+        <div className="try-panel-row is-static">
+          <span className="try-panel-label">
+            {t("onboarding.done.panel.model")}
+          </span>
+          <span className="try-panel-value" title={modelName}>
+            {modelName}
+          </span>
+        </div>
+      )}
       <div
         ref={keysRow}
         className="try-panel-keys"

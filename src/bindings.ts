@@ -383,6 +383,44 @@ async changeAppendTrailingSpaceSetting(enabled: boolean) : Promise<Result<null, 
     else return { status: "error", error: e  as any };
 }
 },
+async changeContextEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_context_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeLearnFromCorrectionsSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_learn_from_corrections_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The learned words, most recently learned or confirmed first.
+ */
+async getLearnedWords() : Promise<Result<LearnedWord[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_learned_words") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes a learned word; it is not learned again on its own.
+ */
+async removeLearnedWord(word: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_learned_word", { word }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeLazyStreamCloseSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_lazy_stream_close_setting", { enabled }) };
@@ -969,6 +1007,39 @@ async toggleHistoryEntrySaved(id: number) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Saves what the entry should have pasted and marks it reviewed.
+ */
+async setHistoryEntryCorrection(id: number, correctedText: string) : Promise<Result<HistoryEntry, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_history_entry_correction", { id, correctedText }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Marks the entry right as pasted, or not reviewed; keeps any correction.
+ */
+async setHistoryEntryReviewed(id: number, reviewed: boolean) : Promise<Result<HistoryEntry, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_history_entry_reviewed", { id, reviewed }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Throws away the edit the correction watch saved for the entry.
+ */
+async discardHistoryEntryObserved(id: number) : Promise<Result<HistoryEntry, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("discard_history_entry_observed", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getAudioFilePath(fileName: string) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_audio_file_path", { fileName }) };
@@ -1176,7 +1247,33 @@ language_detection_window_secs?: number;
  * not gated on this — that follows model capability. Migrated from the old
  * `overlay_position` (position `none` → style `None`).
  */
-overlay_style?: OverlayStyle }
+overlay_style?: OverlayStyle; 
+/**
+ * Handy++: read the on-screen text when the dictation hotkey is pressed
+ * and give it to the speech model and the cleanup prompt.
+ */
+context_enabled?: boolean; 
+/**
+ * Handy++: also send a tail of the text before the caret as free-text
+ * context, not only the terms picked out of the screen.
+ */
+context_prose?: boolean; 
+/**
+ * Handy++: bundle identifiers whose screen is never read, beyond the
+ * built-in list.
+ */
+context_excluded_apps?: string[]; 
+/**
+ * Handy++: keep each dictation's screen context in history.
+ */
+context_save_history?: boolean; 
+/**
+ * Handy++: learn the names the user fixes right after a dictation. This
+ * switch alone decides whether learned words are sent to the model;
+ * new fixes are watched only while `context_enabled` is also on (the
+ * watch reads the field under the screen capture's rules). macOS only.
+ */
+learn_from_corrections?: boolean }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1227,7 +1324,47 @@ language: string | null;
 /**
  * How that language was chosen; `None` before it was recorded.
  */
-language_source: LanguageSource | null }
+language_source: LanguageSource | null; 
+/**
+ * Handy++: the screen context and the engine input of a dictation, as
+ * one JSON object; `None` when not kept.
+ */
+context_json: string | null; 
+/**
+ * Handy++: the model's output before any fixing.
+ */
+raw_text: string | null; 
+/**
+ * Handy++: what was pasted, after post-processing and the user's hook.
+ */
+final_text: string | null; 
+/**
+ * Handy++: what should have been pasted, as the user fixed it; `None`
+ * when not corrected.
+ */
+corrected_text: string | null; 
+/**
+ * Handy++: unix seconds when the user confirmed this entry, by
+ * correcting it or marking it right; `None` when not reviewed.
+ */
+reviewed_at: number | null; 
+/**
+ * Handy++: the pasted text as the user edited it in the field it went
+ * into, seen by the correction watch; `None` when no edit was seen.
+ * Not a review: it may be a change of wording.
+ */
+observed_text: string | null; 
+/**
+ * Handy++: unix seconds when that edit was saved.
+ */
+observed_at: number | null; 
+/**
+ * Handy++: what the learner made of that edit: `learned`, `candidate`,
+ * `pair`, `undone`, `rejected`, `unchecked` (the recording check could
+ * not run) or `not_a_fix`; `pending` until it is done, and `rewritten`
+ * when the edit is a rewrite, which the learner does not judge.
+ */
+observed_verdict: string | null }
 export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number }
 /**
  * Result of changing keyboard implementation
@@ -1307,6 +1444,22 @@ export type LanguageStatus =
  * Auto can't work here; `language` is used instead.
  */
 { kind: "auto_unavailable"; language: string; reason: AutoUnavailableReason }
+/**
+ * A learned word as Settings shows it.
+ */
+export type LearnedWord = { 
+/**
+ * The word as the user typed it.
+ */
+word: string; 
+/**
+ * What it was heard as.
+ */
+heard: string; 
+/**
+ * Unix seconds when it was learned or last confirmed.
+ */
+learned_at: number }
 export type LogLevel = "trace" | "debug" | "info" | "warn" | "error"
 export type ModelInfo = { id: string; name: string; description: string; filename: string; source: ModelSource; size_mb: number; is_downloaded: boolean; is_downloading: boolean; partial_size: number; accuracy_score: number; speed_score: number; supports_translation: boolean; is_recommended: boolean; supported_languages: string[]; supports_language_selection: boolean; is_custom: boolean; supports_streaming: boolean; supports_language_detection: boolean }
 export type ModelLoadStatus = { is_loaded: boolean; current_model: string | null }
@@ -1368,7 +1521,7 @@ notices: Notice[];
  * `None` when a notice was cleared.
  */
 raised: Notice | null }
-export type OverlayPosition = "top" | "bottom"
+export type OverlayPosition = "top" | "bottom" | "notch"
 /**
  * Which recording overlay to display. `Minimal` and `Live` share one base
  * (the pill); `Live` grows into the panel that shows live transcription text.

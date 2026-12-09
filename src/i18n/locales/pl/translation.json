@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Zoptymalizowany dla tajwańskiego mandaryńskiego. Obsługa przełączania języków."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Dostrojony do dyktowania"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Historia",
         "experimental": "Eksperymentalne"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Funkcje Eksperymentalne",
         "description": "Włącz funkcje eksperymentalne, które są jeszcze w fazie rozwoju."
@@ -523,7 +538,8 @@
           "description": "Wyświetlaj wizualną nakładkę podczas nagrywania i transkrypcji. Na Linuxie zalecane 'Brak'.",
           "options": {
             "bottom": "Dół",
-            "top": "Góra"
+            "top": "Góra",
+            "notch": "Wycięcie"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Pokaż więcej",
       "showLess": "Pokaż mniej",
       "dropTitle": "Upuść, aby transkrybować",
-      "dropDescription": "Pojawi się w historii."
+      "dropDescription": "Pojawi się w historii.",
+      "edit": "Popraw tekst",
+      "markRight": "Oznacz jako poprawne",
+      "unmarkRight": "Usuń oznaczenie",
+      "saveCorrection": "Zapisz",
+      "cancelEdit": "Anuluj",
+      "correctionError": "Nie udało się zapisać poprawki.",
+      "reviewError": "Nie udało się zaktualizować wpisu.",
+      "retranscribeReviewed": "Usuń oznaczenie, aby ponownie transkrybować",
+      "retranscribeCorrected": "Poprawionych wpisów nie można ponownie transkrybować",
+      "nothingSaid": "Nic nie powiedziano",
+      "edited": "Edytowano",
+      "acceptEdit": "Zaakceptuj edycję",
+      "discardEdit": "Odrzuć edycję"
     },
     "debug": {
       "title": "Debugowanie",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Mikrofon przesyła tylko ciszę. Sprawdź, czy nie jest wyciszony, lub wybierz inny mikrofon w Ustawieniach.",
     "recordingFailedTitle": "Nie udało się rozpocząć nagrywania",
     "modelLoadFailed": "Handy nie mógł załadować tego modelu. Spróbuj ponownie lub wybierz inny.",
+    "modelLoadFailedOneModel": "Handy nie mógł załadować modelu mowy. Spróbuj ponownie lub pobierz go jeszcze raz w Ustawienia > Modele.",
     "modelLoadFailedTitle": "Nie udało się załadować modelu",
     "noModelSelected": "Pobierz lub wybierz model w Ustawienia > Modele.",
+    "noModelSelectedOneModel": "Pobierz model mowy w Ustawienia > Modele.",
     "noModelSelectedTitle": "Nie wybrano modelu",
     "modelDownloadFailed": "Pobieranie nie powiodło się",
     "pasteFailedTitle": "Nie udało się wkleić tekstu",

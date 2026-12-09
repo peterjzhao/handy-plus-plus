@@ -54,6 +54,10 @@
       "breeze-asr": {
         "name": "Breeze ASR",
         "description": "Geoptimaliseerd voor Taiwanees-Mandarijn. Ondersteunt codewisseling."
+      },
+      "handy-plus-speech": {
+        "name": "Handy++ Speech",
+        "description": "Afgestemd op dicteren"
       }
     },
     "errors": {
@@ -473,6 +477,17 @@
         "history": "Geschiedenis",
         "experimental": "Experimenteel"
       },
+      "screenContext": {
+        "label": "Use on-screen context",
+        "description": "Reads the text on screen when you start dictating, so names come out spelled right."
+      },
+      "learnFromCorrections": {
+        "label": "Learn from corrections",
+        "description": "Learns the names you fix right after dictating.",
+        "heardAs": "Heard as {{heard}}",
+        "remove": "Remove {{word}}",
+        "removeFailed": "Could not remove \"{{word}}\""
+      },
       "experimentalToggle": {
         "label": "Experimentele functies",
         "description": "Schakel experimentele functies in die nog in ontwikkeling zijn."
@@ -523,7 +538,8 @@
           "description": "Waar de overlay op het scherm verschijnt tijdens het opnemen en transcriberen.",
           "options": {
             "bottom": "Onderkant",
-            "top": "Bovenkant"
+            "top": "Bovenkant",
+            "notch": "Notch"
           }
         }
       },
@@ -718,7 +734,20 @@
       "showMore": "Meer tonen",
       "showLess": "Minder tonen",
       "dropTitle": "Loslaten om te transcriberen",
-      "dropDescription": "Het verschijnt in de geschiedenis."
+      "dropDescription": "Het verschijnt in de geschiedenis.",
+      "edit": "Tekst corrigeren",
+      "markRight": "Markeren als juist",
+      "unmarkRight": "Markering verwijderen",
+      "saveCorrection": "Opslaan",
+      "cancelEdit": "Annuleren",
+      "correctionError": "De correctie kon niet worden opgeslagen.",
+      "reviewError": "Het item kon niet worden bijgewerkt.",
+      "retranscribeReviewed": "Verwijder de markering om opnieuw te transcriberen",
+      "retranscribeCorrected": "Gecorrigeerde items kunnen niet opnieuw worden getranscribeerd",
+      "nothingSaid": "Niets gezegd",
+      "edited": "Bewerkt",
+      "acceptEdit": "Bewerking accepteren",
+      "discardEdit": "Bewerking verwerpen"
     },
     "debug": {
       "title": "Probleemoplossing",
@@ -946,8 +975,10 @@
     "microphoneSilent": "Je microfoon stuurde alleen stilte. Controleer of hij niet gedempt is, of kies een andere microfoon via Instellingen.",
     "recordingFailedTitle": "Opname starten mislukt",
     "modelLoadFailed": "Handy kon dit model niet laden. Probeer het opnieuw of kies een ander model.",
+    "modelLoadFailedOneModel": "Handy kon het spraakmodel niet laden. Probeer het opnieuw of download het opnieuw via Instellingen > Modellen.",
     "modelLoadFailedTitle": "Model laden mislukt",
     "noModelSelected": "Download of kies een model via Instellingen > Modellen.",
+    "noModelSelectedOneModel": "Download het spraakmodel via Instellingen > Modellen.",
     "noModelSelectedTitle": "Geen model geselecteerd",
     "modelDownloadFailed": "Downloaden mislukt",
     "pasteFailedTitle": "Tekst plakken mislukt",

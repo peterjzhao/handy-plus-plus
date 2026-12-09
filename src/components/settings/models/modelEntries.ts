@@ -3,6 +3,8 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import { useModelStore } from "@/stores/modelStore";
+import { useSettingsStore } from "@/stores/settingsStore";
+import { HANDY_PLUS_SPEECH_ID } from "@/lib/models/handyPlusSpeech";
 import { areModelsLocked } from "@/stores/transcriptionJobsStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useModelCatalog } from "@/hooks/useModelCatalog";
@@ -46,14 +48,20 @@ export const useModelEntries = () => {
   const { groups, grading } = useModelCatalog(langs);
   const infos = useModelStore((s) => s.models);
   const current = useModelStore((s) => s.currentModel);
+  const debug = useSettingsStore((s) => s.settings?.debug_mode ?? false);
 
   const entries = useMemo(
     () =>
       infos
-        // Old .bin downloads only while they're still on disk.
-        .filter((info) => !isLegacyModel(info) || info.is_downloaded)
+        // Outside debug mode, Handy++ Speech alone. Old .bin downloads only
+        // while they're still on disk.
+        .filter((info) =>
+          debug
+            ? !isLegacyModel(info) || info.is_downloaded
+            : info.id === HANDY_PLUS_SPEECH_ID,
+        )
         .map((info) => toTableModel(info, t)),
-    [infos, t],
+    [infos, t, debug],
   );
 
   const facts = useMemo((): Facts => {

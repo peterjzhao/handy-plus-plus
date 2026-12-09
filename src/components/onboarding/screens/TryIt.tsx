@@ -158,8 +158,8 @@ interface TryItProps {
   ready: boolean;
   /** Download status, shown in All set's panel while in progress. */
   download: React.ReactNode;
-  /** A take was too slow: go pick a faster model. */
-  onChangeModel: () => void;
+  /** A take was too slow: go pick a faster model. None when there's no choice. */
+  onChangeModel?: () => void;
   /** Edit from All set's panel, then return here. */
   onEdit: (to: "welcome" | "model") => void;
   onBack: () => void;
@@ -707,14 +707,14 @@ export const TryIt: React.FC<TryItProps> = ({
               atLogin={atLogin}
               onAtLogin={(on) => set({ atLogin: on })}
               onChangeLanguages={() => onEdit("welcome")}
-              onChangeModel={() => onEdit("model")}
+              onChangeModel={onChangeModel && (() => onEdit("model"))}
               tailAt={tail}
             />
           )}
         </div>
         {/* Always reserves its height so the screen doesn't jump. */}
         <div className="try-after">
-          {e.slowWait != null && (
+          {e.slowWait != null && onChangeModel && (
             <span>
               <Trans
                 i18nKey="onboarding.try.slowLine"

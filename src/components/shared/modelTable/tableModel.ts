@@ -3,6 +3,10 @@ import { catalog } from "@handy-computer/models";
 import type { ModelInfo } from "@/bindings";
 import { repoIdOf } from "@/lib/models/retired";
 import {
+  HANDY_PLUS_SPEECH_ID,
+  HANDY_PLUS_SPEECH_MODEL,
+} from "@/lib/models/handyPlusSpeech";
+import {
   getTranslatedModelDescription,
   getTranslatedModelName,
 } from "@/lib/utils/modelTranslation";
@@ -29,7 +33,12 @@ const CATALOG_BY_REPO = new Map(
 /** An app model as the table shows it, joined to its catalog entry by repo. */
 export const toTableModel = (info: ModelInfo, t: TFunction): TableModel => {
   const repo = repoIdOf(info);
-  const model = info.is_custom || !repo ? undefined : CATALOG_BY_REPO.get(repo);
+  const model =
+    info.id === HANDY_PLUS_SPEECH_ID
+      ? HANDY_PLUS_SPEECH_MODEL
+      : info.is_custom || !repo
+        ? undefined
+        : CATALOG_BY_REPO.get(repo);
   return {
     id: info.id,
     name: getTranslatedModelName(info, t),

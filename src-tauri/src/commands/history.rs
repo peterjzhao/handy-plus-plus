@@ -33,6 +33,44 @@ pub async fn toggle_history_entry_saved(
         .map_err(|e| e.to_string())
 }
 
+/// Saves what the entry should have pasted and marks it reviewed.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_history_entry_correction(
+    history_manager: State<'_, Arc<HistoryManager>>,
+    id: i64,
+    corrected_text: String,
+) -> Result<HistoryEntry, String> {
+    history_manager
+        .set_correction(id, &corrected_text)
+        .map_err(|e| e.to_string())
+}
+
+/// Throws away the edit the correction watch saved for the entry.
+#[tauri::command]
+#[specta::specta]
+pub async fn discard_history_entry_observed(
+    history_manager: State<'_, Arc<HistoryManager>>,
+    id: i64,
+) -> Result<HistoryEntry, String> {
+    history_manager
+        .discard_observed(id)
+        .map_err(|e| e.to_string())
+}
+
+/// Marks the entry right as pasted, or not reviewed; keeps any correction.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_history_entry_reviewed(
+    history_manager: State<'_, Arc<HistoryManager>>,
+    id: i64,
+    reviewed: bool,
+) -> Result<HistoryEntry, String> {
+    history_manager
+        .set_reviewed(id, reviewed)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn get_audio_file_path(

@@ -45,3 +45,9 @@ result
 
 # Python bytecode (scripts/)
 __pycache__/
+
+# Private local data (Handy++): the owner's own dictation texts for make_bundle.py's leak check
+training/private/
+
+# The owner's local working notes (Handy++)
+docs/handy-plus/local/

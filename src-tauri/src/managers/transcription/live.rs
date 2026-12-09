@@ -8,6 +8,7 @@ use log::{debug, error, info};
 use transcribe_cpp::StreamOptions;
 
 use super::chunked::{ChunkSetup, ChunkedDecode, PendingSetup};
+use super::context::ContextSource;
 use super::policy::LiveDecode;
 use super::{
     emit_stream_text, join_chunks, lock_perf, PreviewScript, RunOutcome, RunSetup,
@@ -41,6 +42,7 @@ impl<'a> LiveSession<'a> {
         mode: LiveDecode,
         info: &LoadedInfo,
         model_id: &str,
+        session: u64,
     ) -> Option<Self> {
         if mode == LiveDecode::None {
             return None;
@@ -54,7 +56,13 @@ impl<'a> LiveSession<'a> {
             LiveDecode::Stream => {
                 // A stream's language is fixed before any audio, so it can't
                 // be detected; a detect plan falls back.
-                let setup = tm.setup_for(info, &settings, &plan, &[]);
+                let setup = tm.setup_for(
+                    info,
+                    &settings,
+                    &plan,
+                    &[],
+                    &ContextSource::Dictation(session),
+                );
                 let stream = StreamSession::begin(tm, info, &settings, &setup, model_id)?;
                 LiveDecoder::Stream(stream, Box::new(setup))
             }
@@ -68,6 +76,7 @@ impl<'a> LiveSession<'a> {
                         plan,
                         info: info.clone(),
                         settings,
+                        session,
                     })),
                     model_id,
                     backend,

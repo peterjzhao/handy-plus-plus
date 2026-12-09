@@ -36,9 +36,17 @@ use tauri_specta::Event;
 use transcribe_cpp::{Backend, RunOptions, Task, Transcript};
 
 mod chunked;
+pub mod context;
 mod job;
 mod live;
 pub mod policy;
+
+#[cfg(test)]
+use context::echoes_vocabulary;
+use context::{
+    asr_context_for_model, echo_verdict, own_vocabulary, ContextCaps, ContextInput, ContextRecord,
+    ContextSlot, ContextSource, Echo, RunNotes,
+};
 
 pub use job::ChunkControl;
 
@@ -278,6 +286,9 @@ pub struct TranscriptionManager {
     /// Handy's spoken-language detector, loaded in this process on first
     /// use and unloaded with the model.
     language_detector: Arc<LanguageDetector>,
+    /// The current dictation's on-screen context, captured from the hotkey
+    /// press on its own thread.
+    context_slot: Arc<ContextSlot>,
 }
 
 impl TranscriptionManager {
@@ -299,6 +310,7 @@ impl TranscriptionManager {
             active_stream_worker: Arc::new(AtomicU64::new(0)),
             job_active: Arc::new(AtomicBool::new(false)),
             language_detector: Arc::new(LanguageDetector::default()),
+            context_slot: Arc::new(ContextSlot::default()),
         };
 
         // Start the idle watcher
@@ -819,7 +831,9 @@ impl TranscriptionManager {
     /// worker idles until finalize/cancel and reports `None` so the caller
     /// falls back to batch transcription. Frames sent before the decode begins
     /// queue on the channel and are not lost.
-    pub fn start_stream(&self) {
+    /// `session` is the dictation this stream belongs to: its screen context
+    /// is the one the stream's runs get.
+    pub fn start_stream(&self, session: u64) {
         if self.router.is_open() || self.active_stream_worker.load(Ordering::Acquire) != 0 {
             warn!("start_stream called while a stream worker is already active");
             return;
@@ -837,7 +851,7 @@ impl TranscriptionManager {
         self.stream_active.store(false, Ordering::Release);
 
         let manager = self.clone();
-        thread::spawn(move || manager.run_stream_worker(rx, cancelled, worker_id));
+        thread::spawn(move || manager.run_stream_worker(rx, cancelled, worker_id, session));
     }
 
     fn run_stream_worker(
@@ -845,6 +859,7 @@ impl TranscriptionManager {
         rx: mpsc::Receiver<StreamCmd>,
         cancelled: Arc<AtomicBool>,
         worker_id: u64,
+        session: u64,
     ) {
         let _worker = StreamWorkerGuard {
             worker_id,
@@ -890,7 +905,7 @@ impl TranscriptionManager {
             ModelTraits::of(&info),
             get_settings(&self.app_handle).long_form_chunking,
         );
-        let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id) else {
+        let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id, session) else {
             // Nothing to decode live: the recording is transcribed in batch.
             self.router.clear();
             drain_until_finalize(rx);
@@ -976,18 +991,63 @@ impl TranscriptionManager {
         .emit(&self.app_handle);
     }
 
-    /// Transcribe a whole clip in batch: a re-transcribed history entry, or
-    /// a file from the CLI.
-    pub fn transcribe(&self, audio: Vec<f32>) -> Result<String> {
-        Ok(self.complete(Instant::now(), audio, None)?.text)
+    /// Transcribe a whole clip in batch (a file from the CLI) with a given
+    /// context and extra engine input, the way a dictation runs.
+    pub fn transcribe_with_context(
+        &self,
+        audio: Vec<f32>,
+        input: ContextInput,
+    ) -> Result<Transcription> {
+        self.complete(
+            Instant::now(),
+            audio,
+            None,
+            &ContextSource::Fixed(Box::new(input)),
+        )
+    }
+
+    /// Handy++: one decode of `audio` for a correction check, in `language`
+    /// (the dictation's, `None` for the model's own detection) with `input`.
+    /// Only on a model already loaded that takes vocabulary: it never loads
+    /// a model, waits for a load, runs language detection, resets the
+    /// unload timer or emits model events. `None` when it did not run.
+    pub fn decode_for_check(
+        &self,
+        audio: Vec<f32>,
+        language: Option<String>,
+        input: ContextInput,
+    ) -> Option<String> {
+        let loading = *self.is_loading.lock().unwrap_or_else(|e| e.into_inner());
+        let info = model_for_check(loading, self.engine.loaded())?;
+        let settings = get_settings(&self.app_handle);
+        let decision = LanguageDecision {
+            source: if language.is_some() {
+                LanguageSource::Selected
+            } else {
+                LanguageSource::Model
+            },
+            language,
+        };
+        let setup = run_setup(&info, &settings, decision, input);
+        let mark = self.engine.cancel_mark();
+        self.engine
+            .transcribe_since(mark, audio, setup.run_options.clone())
+            .ok()
+            .map(|transcript| transcript.text)
+    }
+
+    /// The slot the current dictation's screen context is captured into.
+    pub fn context_slot(&self) -> Arc<ContextSlot> {
+        Arc::clone(&self.context_slot)
     }
 
     /// Transcribe a finished recording: what its live decode produced, or a
     /// batch run of the whole recording when there is no live result.
-    pub fn transcribe_recording(&self, samples: Vec<f32>) -> Result<Transcription> {
+    /// `session` is the dictation it belongs to (its screen context).
+    pub fn transcribe_recording(&self, samples: Vec<f32>, session: u64) -> Result<Transcription> {
         let started = Instant::now();
         let live = self.finalize_live(samples.len())?;
-        self.complete(started, samples, live)
+        self.complete(started, samples, live, &ContextSource::Dictation(session))
     }
 
     /// The final text of one transcription, from its live result or else a
@@ -997,6 +1057,7 @@ impl TranscriptionManager {
         started: Instant,
         audio: Vec<f32>,
         live: Option<RunOutcome>,
+        source: &ContextSource,
     ) -> Result<Transcription> {
         #[cfg(debug_assertions)]
         if std::env::var("HANDY_FORCE_TRANSCRIPTION_FAILURE").is_ok() {
@@ -1010,20 +1071,23 @@ impl TranscriptionManager {
         if audio.is_empty() {
             debug!("Empty audio vector");
             self.maybe_unload_immediately("empty audio");
-            return Ok(Transcription {
-                text: String::new(),
-                language: None,
-            });
+            return Ok(Transcription::empty());
         }
 
         let outcome = match live {
             Some(outcome) => outcome,
-            None => self.decode_batch(audio)?,
+            None => self.decode_batch(audio, source)?,
         };
         let settings = get_settings(&self.app_handle);
         let language = outcome
             .setup
             .spoken_language(outcome.model_detected_language.as_deref());
+        // Before the echo guard and any fixing; a live stream has no guard.
+        let raw_text = outcome
+            .setup
+            .raw_text()
+            .unwrap_or_else(|| outcome.text.clone());
+        let context = outcome.setup.context_record();
         let final_result = finish_text(outcome, &settings);
 
         let translation_note = if settings.translate_to_english {
@@ -1056,24 +1120,26 @@ impl TranscriptionManager {
         Ok(Transcription {
             text: final_result,
             language: Some(language),
+            raw_text,
+            context: Some(context),
         })
     }
 
     /// Decode a whole clip with the loaded model, loading it first if a load
     /// is under way.
-    fn decode_batch(&self, audio: Vec<f32>) -> Result<RunOutcome> {
+    fn decode_batch(&self, audio: Vec<f32>, source: &ContextSource) -> Result<RunOutcome> {
         // A cancel from here on (during the model-load wait or chunk planning
         // included) stops every run of this transcription.
         let mark = self.engine.cancel_mark();
         self.touch_activity();
-        let batch = self.batch_context(&audio)?;
+        let batch = self.batch_context(&audio, source)?;
         self.transcribe_cpp(mark, batch, audio)
     }
 
     /// Waits out any model load, then reads what a batch transcription of
     /// `audio` runs with: the loaded model, the settings, and the language
     /// resolved for it.
-    fn batch_context(&self, audio: &[f32]) -> Result<BatchContext> {
+    fn batch_context(&self, audio: &[f32], source: &ContextSource) -> Result<BatchContext> {
         {
             let mut is_loading = self.is_loading.lock().unwrap();
             while *is_loading {
@@ -1093,7 +1159,7 @@ impl TranscriptionManager {
             .get_current_model()
             .unwrap_or_else(|| settings.selected_model.clone());
         let plan = self.language_plan(&settings, &active_model, &info);
-        let setup = self.setup_for(&info, &settings, &plan, audio);
+        let setup = self.setup_for(&info, &settings, &plan, audio, source);
         Ok(BatchContext {
             info,
             settings,
@@ -1122,6 +1188,7 @@ impl TranscriptionManager {
         settings: &AppSettings,
         plan: &Plan,
         audio: &[f32],
+        source: &ContextSource,
     ) -> RunSetup {
         // No VAD pass when the detector isn't there to use the speech.
         let speech = if !plan.detects() {
@@ -1145,7 +1212,33 @@ impl TranscriptionManager {
             language.intent(),
             language.source
         );
-        run_setup(info, settings, language)
+        let input = self.context_input(settings, source);
+        let setup = run_setup(info, settings, language, input);
+        if let ContextSource::Dictation(session) = source {
+            self.context_slot.attach(*session, &setup.context);
+        }
+        setup
+    }
+
+    /// The context a transcription runs with. A dictation's is taken from
+    /// its capture, waiting only for what remains of the capture deadline.
+    fn context_input(&self, settings: &AppSettings, source: &ContextSource) -> ContextInput {
+        match source {
+            ContextSource::None => ContextInput::default(),
+            ContextSource::Dictation(session) => ContextInput {
+                context: self.context_slot.take(*session),
+                include_prose: settings.context_prose,
+                // Handy++: words learned from the user's corrections, after
+                // the custom words and before the screen's terms.
+                extra_vocabulary: self
+                    .app_handle
+                    .try_state::<Arc<crate::learn::Learner>>()
+                    .map(|learner| learner.vocabulary(settings))
+                    .unwrap_or_default(),
+                ..Default::default()
+            },
+            ContextSource::Fixed(input) => (**input).clone(),
+        }
     }
 
     /// The first window of speech in `audio`: silence is always cut out by
@@ -1192,7 +1285,7 @@ impl TranscriptionManager {
                 .map_err(engine_error)?,
                 BatchDecode::Whole => {
                     let transcript = self
-                        .run_batch(mark, audio, &setup.run_options, &active_model)
+                        .run_batch(mark, audio, &setup, &active_model)
                         .map_err(engine_error)?;
                     (vec![transcript], setup)
                 }
@@ -1208,29 +1301,74 @@ impl TranscriptionManager {
     /// One batch run of a transcription that began at `mark`, so a cancel
     /// since then stops it. Keeps the idle watcher from unloading the model
     /// between the runs of a chunked transcription.
+    ///
+    /// A run the engine refuses as an invalid argument while screen input is
+    /// attached is run once more with only the user's own words: screen text
+    /// must never cost a dictation. The model's text is kept in the setup's
+    /// notes before the echo guard clears a read-back.
     fn run_batch(
         &self,
         mark: CancelMark,
         pcm: Vec<f32>,
-        run_options: &RunOptions,
+        setup: &RunSetup,
         active_model: &str,
     ) -> Result<Transcript, EngineError> {
         self.touch_activity();
-        self.engine
-            .transcribe_since(mark, pcm, run_options.clone())
+        let audio_secs = pcm.len() as f64 / 16_000.0;
+        let options = &setup.run_options;
+        let fallback = setup.without_screen_input();
+        let retry_pcm = fallback.as_ref().map(|_| pcm.clone());
+        let first = self.engine.transcribe_since(mark, pcm, options.clone());
+        let (result, used) = match (first, fallback, retry_pcm) {
+            (Err(e), Some(fallback), Some(pcm)) if is_invalid_argument(&e) => {
+                warn!(
+                    "The engine refused the screen context ({} terms, {} prompt chars); retrying with custom words only",
+                    options.vocabulary.len(),
+                    options.prompt.as_ref().map_or(0, |p| p.chars().count())
+                );
+                setup.notes().retried_without_context = true;
+                (
+                    self.engine.transcribe_since(mark, pcm, fallback.clone()),
+                    fallback,
+                )
+            }
+            (result, _, _) => (result, options.clone()),
+        };
+        result
             .inspect_err(|e| {
                 if !matches!(e, EngineError::Cancelled) {
                     self.forget_model_if_engine_dropped(active_model, &e.to_string());
                 }
             })
             .map(|mut transcript| {
-                if echoes_vocabulary(&transcript.text, &run_options.vocabulary) {
-                    info!("The model returned the custom words, not speech; dropping them");
+                setup.notes().raw_texts.push(transcript.text.clone());
+                if let Some(echo) = echo_verdict(
+                    &transcript.text,
+                    &setup.own_vocabulary,
+                    &used.vocabulary,
+                    used.prompt.as_deref(),
+                    audio_secs,
+                ) {
+                    info!(
+                        "Dropping a read-back of the {} ({} chars from {:.1}s of audio)",
+                        match echo {
+                            Echo::CustomWords => "custom words",
+                            Echo::Context => "screen context",
+                        },
+                        transcript.text.chars().count(),
+                        audio_secs
+                    );
                     transcript.text.clear();
                 }
                 transcript
             })
     }
+}
+
+/// Whether the engine refused a run's input as invalid (as it does for a
+/// control-token literal in the prompt or vocabulary).
+fn is_invalid_argument(e: &EngineError) -> bool {
+    matches!(e, EngineError::Failed(message) if message.contains("invalid argument"))
 }
 
 /// What a batch transcription runs with, read once before its first run.
@@ -1247,6 +1385,25 @@ pub struct Transcription {
     /// The language it ran in and how that was chosen; `None` when there was
     /// no audio to run.
     pub language: Option<LanguageDecision>,
+    /// What the model returned, before any fixing (custom words, fillers,
+    /// script conversion). Read-backs caught by the echo guard are already
+    /// empty here.
+    pub raw_text: String,
+    /// The screen context and the engine input it ran with; `None` when there
+    /// was no audio to run.
+    pub context: Option<ContextRecord>,
+}
+
+impl Transcription {
+    /// The result of no audio.
+    pub fn empty() -> Self {
+        Self {
+            text: String::new(),
+            language: None,
+            raw_text: String::new(),
+            context: None,
+        }
+    }
 }
 
 /// What one transcription decoded (live or in batch), with how its runs were
@@ -1287,9 +1444,53 @@ struct RunSetup {
     languages: Vec<String>,
     applied_language_hint: Option<String>,
     output_was_translated: bool,
+    /// The screen context and the engine input built from it.
+    context: ContextRecord,
+    /// The vocabulary terms that are the user's own words, not the screen's.
+    own_vocabulary: Vec<String>,
+    /// What the runs did beyond their text.
+    notes: Mutex<RunNotes>,
 }
 
 impl RunSetup {
+    fn notes(&self) -> MutexGuard<'_, RunNotes> {
+        self.notes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The options without anything from the screen, when the runs carry
+    /// screen input: only the user's own words, no prompt.
+    fn without_screen_input(&self) -> Option<RunOptions> {
+        let options = &self.run_options;
+        (options.prompt.is_some() || options.vocabulary.len() != self.own_vocabulary.len()).then(
+            || RunOptions {
+                vocabulary: self.own_vocabulary.clone(),
+                prompt: None,
+                ..options.clone()
+            },
+        )
+    }
+
+    /// The runs' texts as the model returned them, joined like the
+    /// transcript; `None` when no batch run took place (a live stream).
+    fn raw_text(&self) -> Option<String> {
+        let notes = self.notes();
+        match notes.raw_texts.as_slice() {
+            [] => None,
+            [one] => Some(one.clone()),
+            many => Some(chunking::join_transcripts(
+                &many.iter().map(String::as_str).collect::<Vec<_>>(),
+            )),
+        }
+    }
+
+    /// The context and engine input the runs had, noting a retry without it.
+    fn context_record(&self) -> ContextRecord {
+        ContextRecord {
+            retried_without_context: self.notes().retried_without_context,
+            ..self.context.clone()
+        }
+    }
+
     /// Custom words went to the model as vocabulary; skip fuzzy correction.
     fn custom_words_prompted(&self) -> bool {
         !self.run_options.vocabulary.is_empty()
@@ -1330,7 +1531,12 @@ impl RunSetup {
 /// The loaded model's live capabilities (cheap GGUF-metadata reads) are the
 /// source of truth, not the ModelManager copy; translate is gated on what the
 /// model advertises.
-fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecision) -> RunSetup {
+fn run_setup(
+    info: &LoadedInfo,
+    settings: &AppSettings,
+    language: LanguageDecision,
+    input: ContextInput,
+) -> RunSetup {
     let model_supports_translate = info.capabilities.supports_translate;
     let languages = info.capabilities.languages.clone();
     debug!(
@@ -1374,19 +1580,41 @@ fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecisi
         language
     };
 
+    let asr = asr_context_for_model(
+        ContextCaps {
+            vocabulary: info.supports_vocabulary,
+            prompt: info.supports_context_prompt,
+        },
+        &settings.custom_words,
+        &input,
+    );
+    let known: Vec<String> = input
+        .lead_vocabulary
+        .iter()
+        .chain(&settings.custom_words)
+        .chain(&input.extra_vocabulary)
+        .cloned()
+        .collect();
+    let own_vocabulary = own_vocabulary(&asr.vocabulary, &known);
     let run_options = RunOptions {
         task: run_plan.task,
         language: run_plan.language,
         target_language: run_plan.target_language,
-        vocabulary: vocabulary_for_model(info.supports_vocabulary, &settings.custom_words),
+        vocabulary: vocabulary_for_model(info.supports_vocabulary, &asr.vocabulary),
+        prompt: asr.prompt.clone(),
         ..Default::default()
     };
 
     debug!(
-        "transcribe-cpp run: task={:?}, language={:?}, vocabulary_terms={}",
+        "transcribe-cpp run: task={:?}, language={:?}, vocabulary_terms={}, prompt_chars={}, screen_context={}",
         run_options.task,
         run_options.language,
-        run_options.vocabulary.len()
+        run_options.vocabulary.len(),
+        run_options.prompt.as_ref().map_or(0, |p| p.chars().count()),
+        match input.context.skipped {
+            Some(reason) => format!("skipped ({reason:?})"),
+            None => format!("captured in {}ms", input.context.capture_ms),
+        }
     );
 
     RunSetup {
@@ -1395,6 +1623,13 @@ fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecisi
         languages,
         applied_language_hint,
         output_was_translated,
+        context: ContextRecord {
+            context: input.context,
+            asr,
+            retried_without_context: false,
+        },
+        own_vocabulary,
+        notes: Mutex::new(RunNotes::default()),
     }
 }
 
@@ -1620,34 +1855,6 @@ fn vocabulary_for_model(supports_vocabulary: bool, custom_words: &[String]) -> V
     } else {
         Vec::new()
     }
-}
-
-/// Whether `text` is the custom words read back instead of a transcript. A
-/// model that takes them as a prompt can answer audio with no speech in it by
-/// repeating the list, or the end of it, in order.
-fn echoes_vocabulary(text: &str, vocabulary: &[String]) -> bool {
-    let words = |s: &str| -> Vec<String> {
-        s.split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let said = words(text);
-    // Walk the text once, finding the custom words in the order of the list.
-    let (mut at, mut found, mut covered) = (0, 0, 0);
-    for term in vocabulary.iter().map(|term| words(term)) {
-        if term.is_empty() {
-            continue;
-        }
-        if let Some(offset) = said[at..].windows(term.len()).position(|w| w == term) {
-            at += offset + term.len();
-            found += 1;
-            covered += term.len();
-        }
-    }
-    // A sentence that uses a few custom words is speech. Three or more of
-    // them in list order, with next to nothing else, is the list.
-    found >= 3 && covered * 4 >= said.len() * 3
 }
 
 struct TranscribeCppRunPlan {
@@ -1999,9 +2206,209 @@ pub fn get_available_accelerators(tm: &TranscriptionManager) -> AvailableAcceler
     }
 }
 
+/// Handy++: the model a correction check may run on: already loaded, not
+/// loading, and taking vocabulary (without vocabulary the new word cannot be
+/// offered, so there is nothing to check).
+fn model_for_check(loading: bool, loaded: Option<LoadedInfo>) -> Option<LoadedInfo> {
+    loaded.filter(|info| !loading && info.supports_vocabulary)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn loaded(vocabulary: bool, context_prompt: bool) -> LoadedInfo {
+        LoadedInfo {
+            arch: "qwen3-asr".into(),
+            variant: String::new(),
+            backend: "cpu".into(),
+            device: "cpu".into(),
+            device_uuid: None,
+            on_gpu: false,
+            capabilities: transcribe_cpp::Capabilities {
+                native_sample_rate: 16_000,
+                languages: Vec::new(),
+                translate_target_languages: Vec::new(),
+                max_timestamp_kind: transcribe_cpp::TimestampKind::None,
+                supports_language_detect: false,
+                supports_translate: false,
+                supports_streaming: false,
+                supports_spec_decode: false,
+                max_audio_ms: 0,
+            },
+            supports_initial_prompt: false,
+            supports_long_form: false,
+            supports_vocabulary: vocabulary,
+            supports_context_prompt: context_prompt,
+        }
+    }
+
+    fn context_settings() -> AppSettings {
+        AppSettings {
+            custom_words: vec!["Qwen".into()],
+            ..crate::settings::get_default_settings()
+        }
+    }
+
+    fn model_decides() -> LanguageDecision {
+        LanguageDecision {
+            language: None,
+            source: LanguageSource::Model,
+        }
+    }
+
+    fn eval_input() -> ContextInput {
+        ContextInput {
+            context: crate::context::DictationContext {
+                window_title: Some("Slack".into()),
+                ..Default::default()
+            },
+            lead_vocabulary: Vec::new(),
+            extra_vocabulary: vec!["Jev".into()],
+            extra_prompt: Some("Reply about the release.".into()),
+            include_prose: false,
+        }
+    }
+
+    #[test]
+    fn a_correction_check_never_loads_and_needs_vocabulary() {
+        assert!(model_for_check(false, Some(loaded(true, false))).is_some());
+        assert!(model_for_check(true, Some(loaded(true, false))).is_none());
+        assert!(model_for_check(false, None).is_none());
+        // No vocabulary: not checked, and learned words are not sent.
+        assert!(model_for_check(false, Some(loaded(false, true))).is_none());
+        let setup = run_setup(
+            &loaded(false, true),
+            &context_settings(),
+            model_decides(),
+            eval_input(),
+        );
+        assert!(setup.run_options.vocabulary.is_empty());
+    }
+
+    #[test]
+    fn run_options_carry_context_on_a_model_that_takes_it() {
+        let setup = run_setup(
+            &loaded(true, true),
+            &context_settings(),
+            model_decides(),
+            eval_input(),
+        );
+        assert_eq!(
+            setup.run_options.vocabulary[..2],
+            ["Qwen".to_string(), "Jev".to_string()]
+        );
+        assert_eq!(
+            setup.run_options.prompt.as_deref(),
+            Some("Reply about the release.")
+        );
+        assert!(setup.custom_words_prompted());
+        // What history records is exactly what was sent.
+        assert_eq!(setup.context.asr.vocabulary, setup.run_options.vocabulary);
+        assert_eq!(setup.context.asr.prompt, setup.run_options.prompt);
+        assert_eq!(setup.context.context.window_title.as_deref(), Some("Slack"));
+    }
+
+    #[test]
+    fn run_options_without_context_send_only_custom_words() {
+        let setup = run_setup(
+            &loaded(true, true),
+            &context_settings(),
+            model_decides(),
+            ContextInput::default(),
+        );
+        assert_eq!(setup.run_options.vocabulary, vec!["Qwen".to_string()]);
+        assert_eq!(setup.run_options.prompt, None);
+    }
+
+    #[test]
+    fn a_refused_run_is_retried_with_the_users_own_words_only() {
+        let setup = run_setup(
+            &loaded(true, true),
+            &context_settings(),
+            model_decides(),
+            eval_input(),
+        );
+        // The evaluation vocabulary counts as the user's own; the prompt goes.
+        assert_eq!(
+            setup.own_vocabulary,
+            vec!["Qwen".to_string(), "Jev".to_string()]
+        );
+        let fallback = setup.without_screen_input().expect("screen input attached");
+        assert_eq!(fallback.vocabulary, setup.own_vocabulary);
+        assert_eq!(fallback.prompt, None);
+        assert_eq!(fallback.task, setup.run_options.task);
+
+        // Only custom words attached: nothing to retry without.
+        let plain = run_setup(
+            &loaded(true, true),
+            &context_settings(),
+            model_decides(),
+            ContextInput::default(),
+        );
+        assert!(plain.without_screen_input().is_none());
+
+        assert!(is_invalid_argument(&EngineError::Failed(
+            "invalid argument: run: invalid argument (status 1)".into()
+        )));
+        assert!(!is_invalid_argument(&EngineError::Cancelled));
+        assert!(!is_invalid_argument(&EngineError::Failed(
+            "out of memory".into()
+        )));
+    }
+
+    #[test]
+    fn raw_text_and_retry_are_kept_from_the_runs() {
+        let setup = run_setup(
+            &loaded(true, true),
+            &context_settings(),
+            model_decides(),
+            eval_input(),
+        );
+        assert_eq!(setup.raw_text(), None);
+        setup.notes().raw_texts.push("first chunk".into());
+        assert_eq!(setup.raw_text().as_deref(), Some("first chunk"));
+        setup.notes().raw_texts.push("second chunk".into());
+        assert!(setup.raw_text().unwrap().contains("second chunk"));
+        assert!(!setup.context_record().retried_without_context);
+        setup.notes().retried_without_context = true;
+        assert!(setup.context_record().retried_without_context);
+    }
+
+    #[test]
+    fn run_options_follow_each_capability() {
+        let settings = context_settings();
+        let none = run_setup(
+            &loaded(false, false),
+            &settings,
+            model_decides(),
+            eval_input(),
+        );
+        assert!(none.run_options.vocabulary.is_empty());
+        assert_eq!(none.run_options.prompt, None);
+        // Custom words then go to the fuzzy fixer; screen terms go nowhere.
+        assert!(!none.custom_words_prompted());
+        assert_eq!(none.context.asr, crate::context::AsrContext::default());
+
+        let vocabulary_only = run_setup(
+            &loaded(true, false),
+            &settings,
+            model_decides(),
+            eval_input(),
+        );
+        assert!(!vocabulary_only.run_options.vocabulary.is_empty());
+        assert_eq!(vocabulary_only.run_options.prompt, None);
+
+        let prompt_only = run_setup(
+            &loaded(false, true),
+            &settings,
+            model_decides(),
+            eval_input(),
+        );
+        assert!(prompt_only.run_options.vocabulary.is_empty());
+        assert!(prompt_only.run_options.prompt.is_some());
+        assert!(!prompt_only.custom_words_prompted());
+    }
 
     fn languages(codes: &[&str]) -> Vec<String> {
         codes.iter().map(|code| (*code).to_string()).collect()
@@ -2084,6 +2491,25 @@ mod tests {
 
             assert_eq!(result, "学校に行きます", "{evidence:?}");
         }
+    }
+
+    #[test]
+    fn a_learned_word_is_never_forced_into_a_transcript() {
+        // Learned words only go to the model as vocabulary; the fuzzy fixer
+        // sees the custom words alone, even on a model without vocabulary.
+        let settings = AppSettings {
+            custom_words: vec!["Handy".to_string()],
+            learn_from_corrections: true,
+            ..Default::default()
+        };
+        let result = post_process_transcription_text(
+            "Ask Jeff about handi".to_string(),
+            &settings,
+            false,
+            &OutputLanguageEvidence::UserSelected("en".to_string()),
+            &languages(&["en"]),
+        );
+        assert_eq!(result, "Ask Jeff about Handy");
     }
 
     #[test]

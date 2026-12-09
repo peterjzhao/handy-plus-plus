@@ -1,5 +1,5 @@
 //! Long-form chunking: long audio is decoded in chunks cut at pauses, because
-//! most models' accuracy degrades past 30-40 s of audio in one run.
+//! most models' accuracy degrades on audio much longer than they were trained on.
 //!
 //! Cuts come from per-frame voice activity probabilities. Every duration here
 //! is in samples of 16 kHz audio, never in frames, so any detector's frame size
@@ -20,14 +20,25 @@ use super::vad::SpeechScorer;
 
 const RATE: usize = constants::WHISPER_SAMPLE_RATE as usize;
 
-const TARGET_SECONDS: f64 = 30.0;
+// Chunks of about 15 s, at most 20 s. These were 30 s and 40 s, with a 5 s
+// lookahead, which had two costs. The fine-tuned Qwen3-ASR model this fork
+// dictates with was trained on clips of at most 28 s (7 s on average), so a
+// 40 s chunk was longer than anything it had seen. And a live cut needed 45 s
+// of audio waiting, so a dictation of 45 s or less was decoded entirely after
+// the key was let go. Now at most about 22 s is left when a recording stops
+// (25 s with no usable pause), and less when there is a pause near 15 s.
+// Live and batch share these, so a retry from history cuts the same audio
+// the same way.
+const TARGET_SECONDS: f64 = 15.0;
 /// Audio up to this many samples is decoded in one piece; longer audio is cut.
-const MAX_CHUNK_SAMPLES: usize = 40 * RATE;
+const MAX_CHUNK_SAMPLES: usize = 20 * RATE;
+/// No chunk is shorter, unless the audio is.
 const MIN_CHUNK_SAMPLES: usize = 5 * RATE;
-/// Live, a cut is only final once this much audio past its window is scored:
-/// then no cut it allows can leave a short rest, so live cuts match the plan
-/// for the whole clip.
-const LOOKAHEAD_SAMPLES: usize = MIN_CHUNK_SAMPLES;
+/// Live, a cut is only planned once this much audio past its window is
+/// scored, so that every pause in the window has ended. It is then only made
+/// once at least [`MIN_CHUNK_SAMPLES`] follow it, since a cut that could leave
+/// a short rest might still move; see [`next_cut`].
+const LOOKAHEAD_SAMPLES: usize = 2 * RATE;
 
 // Silero's `get_speech_timestamps` defaults, as `VadSession::run` applies them.
 const THRESHOLD: f32 = 0.5;
@@ -40,6 +51,20 @@ const SPEECH_PAD_SAMPLES: usize = 30 * RATE / 1000;
 /// `get_speech_timestamps` without a maximum speech length. `samples` is the
 /// length of the audio the probabilities score.
 fn speech_segments(probs: &[f32], frame_samples: usize, samples: usize) -> Vec<Range<usize>> {
+    segment_speech(probs, frame_samples, samples).0
+}
+
+/// [`speech_segments`], and whether the audio ends in speech that no audio
+/// after it can change: the last segment runs to the end, is already long
+/// enough to keep, and no frame since its last clearly voiced one has been
+/// clearly silent. Otherwise a silent frame to come could end that segment
+/// back at the first silent frame (Silero's `temp_end`), or drop it as too
+/// short, moving the pause before it.
+fn segment_speech(
+    probs: &[f32],
+    frame_samples: usize,
+    samples: usize,
+) -> (Vec<Range<usize>>, bool) {
     let mut segments: Vec<Range<usize>> = Vec::new();
     let mut triggered = false;
     let mut start = 0;
@@ -66,6 +91,8 @@ fn speech_segments(probs: &[f32], frame_samples: usize, samples: usize) -> Vec<R
             temp_end = None;
         }
     }
+    let settled =
+        triggered && temp_end.is_none() && samples.saturating_sub(start) > MIN_SPEECH_SAMPLES;
     if triggered && samples.saturating_sub(start) > MIN_SPEECH_SAMPLES {
         segments.push(start..samples);
     }
@@ -87,7 +114,7 @@ fn speech_segments(probs: &[f32], frame_samples: usize, samples: usize) -> Vec<R
         segments[i].end = (segments[i].end + pad).min(samples);
         segments[i + 1].start = segments[i + 1].start.saturating_sub(pad);
     }
-    segments
+    (segments, settled)
 }
 
 /// A place a chunk may end: the middle of a pause.
@@ -117,50 +144,78 @@ fn cut_candidates(segments: &[Range<usize>], samples: usize) -> Vec<CutCandidate
     candidates
 }
 
-/// Greedy, left to right from `from`: each cut is the best-scoring pause
-/// 5-40 s after the previous one, preferring long pauses near 30 s and ones
-/// that leave at least 5 s after them. With no pause, it is a hard cut at 40 s,
-/// or halfway when that would leave under 5 s. Audio of 40 s or less is never
-/// cut. `candidates` must be in order.
+/// Where the chunk starting at `start` ends: the best-scoring pause 5-20 s
+/// in, preferring long pauses near 15 s and ones that leave at least 5 s after
+/// them. With no pause, it is a hard cut at 20 s, or halfway when that would
+/// leave under 5 s. `None` when the audio from `start` on is one chunk: 20 s
+/// or less is never cut. `candidates` must be in order.
+///
+/// `samples` is the audio scored so far. With `more`, more audio may follow,
+/// and the cut is only returned once no audio that follows could change it,
+/// so a live recording is cut exactly as the whole clip would be; otherwise
+/// `None`, to wait for more. The window's pauses must all have ended by
+/// `samples`.
+fn next_cut(
+    candidates: &[CutCandidate],
+    samples: usize,
+    start: usize,
+    more: bool,
+) -> Option<usize> {
+    let left = samples - start;
+    if left <= MAX_CHUNK_SAMPLES || (more && left < MAX_CHUNK_SAMPLES + LOOKAHEAD_SAMPLES) {
+        return None;
+    }
+    // A pause that leaves under 5 s is only used when no other pause will do.
+    let mut best: Option<(usize, f64)> = None;
+    let mut fallback: Option<(usize, f64)> = None;
+    for candidate in candidates
+        .iter()
+        .skip_while(|candidate| candidate.cut < start + MIN_CHUNK_SAMPLES)
+        .take_while(|candidate| candidate.cut <= start + MAX_CHUNK_SAMPLES)
+    {
+        let position = (candidate.cut - start) as f64 / RATE as f64;
+        let off_target = if position > TARGET_SECONDS {
+            0.1 * (position - TARGET_SECONDS)
+        } else {
+            0.05 * (TARGET_SECONDS - position)
+        };
+        let score = candidate.gap_seconds.min(1.0) - off_target;
+        if samples - candidate.cut >= MIN_CHUNK_SAMPLES && best.is_none_or(|(_, best)| score > best)
+        {
+            best = Some((candidate.cut, score));
+        }
+        if fallback.is_none_or(|(_, fallback)| score > fallback) {
+            fallback = Some((candidate.cut, score));
+        }
+    }
+    if more {
+        // Pauses that leave 5 s or more stay usable however long the audio
+        // gets, and are an earlier part of the window than those that don't.
+        // So once the best pause of all leaves 5 s, it wins whatever follows;
+        // until then, a shorter rest might rule it out.
+        return match fallback {
+            Some((cut, _)) => (samples - cut >= MIN_CHUNK_SAMPLES).then_some(cut),
+            // Whether a hard cut is halved depends on where the audio ends.
+            None => {
+                (left >= MAX_CHUNK_SAMPLES + MIN_CHUNK_SAMPLES).then_some(start + MAX_CHUNK_SAMPLES)
+            }
+        };
+    }
+    let hard_cut = if left < MAX_CHUNK_SAMPLES + MIN_CHUNK_SAMPLES {
+        start + left / 2
+    } else {
+        start + MAX_CHUNK_SAMPLES
+    };
+    Some(best.or(fallback).map_or(hard_cut, |(cut, _)| cut))
+}
+
+/// Every cut of a whole clip, from `from` on.
 fn plan_cuts(candidates: &[CutCandidate], samples: usize, from: usize) -> Vec<usize> {
     let mut cuts = Vec::new();
     let mut start = from;
-    // Each window starts after the last, so earlier candidates never return.
-    let mut first = 0;
-    while samples - start > MAX_CHUNK_SAMPLES {
-        while first < candidates.len() && candidates[first].cut < start + MIN_CHUNK_SAMPLES {
-            first += 1;
-        }
-        // A pause that leaves under 5 s is only used when no other pause will do.
-        let mut best: Option<(usize, f64)> = None;
-        let mut fallback: Option<(usize, f64)> = None;
-        for candidate in candidates[first..]
-            .iter()
-            .take_while(|candidate| candidate.cut <= start + MAX_CHUNK_SAMPLES)
-        {
-            let position = (candidate.cut - start) as f64 / RATE as f64;
-            let off_target = if position > TARGET_SECONDS {
-                0.1 * (position - TARGET_SECONDS)
-            } else {
-                0.05 * (TARGET_SECONDS - position)
-            };
-            let score = candidate.gap_seconds.min(1.0) - off_target;
-            if samples - candidate.cut >= MIN_CHUNK_SAMPLES
-                && best.is_none_or(|(_, best)| score > best)
-            {
-                best = Some((candidate.cut, score));
-            }
-            if fallback.is_none_or(|(_, fallback)| score > fallback) {
-                fallback = Some((candidate.cut, score));
-            }
-        }
-        let hard_cut = if samples - start < MAX_CHUNK_SAMPLES + MIN_CHUNK_SAMPLES {
-            start + (samples - start) / 2
-        } else {
-            start + MAX_CHUNK_SAMPLES
-        };
-        start = best.or(fallback).map_or(hard_cut, |(cut, _)| cut);
-        cuts.push(start);
+    while let Some(cut) = next_cut(candidates, samples, start, false) {
+        cuts.push(cut);
+        start = cut;
     }
     cuts
 }
@@ -227,7 +282,7 @@ impl Chunker {
         } else {
             self.pending.extend_from_slice(&pcm);
         }
-        if self.uncut || self.len - self.start <= MAX_CHUNK_SAMPLES + LOOKAHEAD_SAMPLES {
+        if self.uncut || self.len - self.start < MAX_CHUNK_SAMPLES + LOOKAHEAD_SAMPLES {
             return Vec::new();
         }
         // Plan over whole frames only; a partial one waits for the rest.
@@ -238,20 +293,17 @@ impl Chunker {
                 return Vec::new();
             }
         };
-        let segments = speech_segments(&self.probs, self.frame_samples, scored);
-        // A pause still open at the end moves its midpoint as it grows: wait
-        // for speech.
-        if segments.last().map(|segment| segment.end) != Some(scored) {
+        let (segments, settled) = segment_speech(&self.probs, self.frame_samples, scored);
+        // Wait for speech that is certain to stay speech: a pause still open
+        // at the end moves its midpoint as it grows, and speech that may yet
+        // end early or be dropped as too short can move the pause before it.
+        if !settled {
             return Vec::new();
         }
-        // One plan, committed while each cut's whole window plus the lookahead
-        // is scored.
-        let cuts = plan_cuts(&cut_candidates(&segments, scored), scored, self.start);
+        // Each cut the whole clip's plan is certain to make.
+        let candidates = cut_candidates(&segments, scored);
         let mut chunks = Vec::new();
-        for cut in cuts {
-            if scored - self.start <= MAX_CHUNK_SAMPLES + LOOKAHEAD_SAMPLES {
-                break;
-            }
+        while let Some(cut) = next_cut(&candidates, scored, self.start, true) {
             chunks.push(self.take_until(cut));
         }
         chunks
@@ -423,31 +475,34 @@ mod tests {
     }
 
     #[test]
-    fn cuts_prefer_long_pauses_near_30s() {
+    fn cuts_prefer_long_pauses_near_15s() {
         assert!(
-            plan(40.0, &[(20.0, 21.0)]).is_empty(),
-            "40 s or less is never cut"
+            plan(20.0, &[(10.0, 11.0)]).is_empty(),
+            "20 s or less is never cut"
         );
-        // A 1 s pause at 28-29 s beats a short one right at 30 s; 41.5 s
+        // A 1 s pause at 13-14 s beats a short one right at 15 s; 21.5 s
         // remain, so cut again.
         assert_eq!(
-            plan(70.0, &[(28.0, 29.0), (30.0, 30.2), (55.0, 56.0)]),
-            vec![28.5, 55.5]
+            plan(35.0, &[(13.0, 14.0), (15.0, 15.2), (27.5, 28.5)]),
+            vec![13.5, 28.0]
         );
-        // Without any pause, cuts are hard 40 s ones.
-        assert_eq!(plan(100.0, &[]), vec![40.0, 80.0]);
+        // A long pause anywhere from 10 to 20 s beats a short one at 15 s.
+        assert_eq!(plan(30.0, &[(9.5, 10.5), (14.9, 15.1)]), vec![10.0]);
+        assert_eq!(plan(30.0, &[(14.9, 15.1), (19.0, 20.0)]), vec![19.5]);
+        // Without any pause, cuts are hard 20 s ones.
+        assert_eq!(plan(50.0, &[]), vec![20.0, 40.0]);
         // A pause under 5 s in is never used.
-        assert_eq!(plan(60.0, &[(2.0, 3.0)]), vec![40.0]);
+        assert_eq!(plan(30.0, &[(2.0, 3.0)]), vec![20.0]);
     }
 
     #[test]
     fn cuts_avoid_leaving_a_short_last_chunk() {
-        // The pause at 38 s would leave 4 s, so the weaker one at 10 s wins.
-        assert_eq!(plan(42.0, &[(9.8, 10.2), (37.5, 38.5)]), vec![10.0]);
-        // Without a pause, a short rest is split evenly instead of cut at 40 s.
-        assert_eq!(plan(84.0, &[]), vec![40.0, 62.0]);
+        // The pause at 19 s would leave 3 s, so the weaker one at 8 s wins.
+        assert_eq!(plan(22.0, &[(7.8, 8.2), (18.5, 19.5)]), vec![8.0]);
+        // Without a pause, a short rest is split evenly instead of cut at 20 s.
+        assert_eq!(plan(42.0, &[]), vec![20.0, 31.0]);
         // A pause that leaves a short rest still beats cutting mid-speech.
-        assert_eq!(plan(40.5, &[(38.8, 39.2)]), vec![39.0]);
+        assert_eq!(plan(20.5, &[(18.8, 19.2)]), vec![19.0]);
     }
 
     #[test]
@@ -534,9 +589,68 @@ mod tests {
         probs.iter().flat_map(|&p| [p; FRAME]).collect()
     }
 
-    /// 100 s of audio, with pauses at 29-30 s and 58-59 s.
+    /// 50 s of audio, with pauses at 14-15 s and 28-29 s.
     fn long_clip() -> Vec<f32> {
-        clip(&probs_with_pauses(100.0, &[(29.0, 30.0), (58.0, 59.0)]))
+        clip(&probs_with_pauses(50.0, &[(14.0, 15.0), (28.0, 29.0)]))
+    }
+
+    /// `pcm` pushed in pieces that split frames, as the recorder's are: the
+    /// chunks made before it stops, and the ones [`Chunker::finish`] makes.
+    fn live(pcm: &[f32]) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
+        live_in(pcm, FRAME * 3 + 7)
+    }
+
+    fn live_in(pcm: &[f32], piece: usize) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
+        let (mut chunker, _) = chunker();
+        let mut before = Vec::new();
+        for piece in pcm.chunks(piece) {
+            before.extend(chunker.push(piece));
+        }
+        (before, chunker.finish())
+    }
+
+    /// Where chunks end, except the last, in samples.
+    fn ends(chunks: &[Vec<f32>]) -> Vec<usize> {
+        let mut end = 0;
+        chunks[..chunks.len().saturating_sub(1)]
+            .iter()
+            .map(|chunk| {
+                end += chunk.len();
+                end
+            })
+            .collect()
+    }
+
+    /// The whole clip's plan for `probs`, one per frame, straight from
+    /// [`plan_cuts`]: what a retry from history cuts.
+    fn planned(probs: &[f32]) -> Vec<usize> {
+        let samples = probs.len() * FRAME;
+        let segments = speech_segments(probs, FRAME, samples);
+        plan_cuts(&cut_candidates(&segments, samples), samples, 0)
+    }
+
+    /// Live cuts match the whole clip's plan, however the audio arrives:
+    /// frame by frame, in pieces that split frames, and in bigger pieces.
+    fn assert_live_matches_plan(probs: &[f32], what: &str) {
+        let pcm = clip(probs);
+        let plan = planned(probs);
+        for piece in [FRAME, FRAME * 3 + 7, 16 * FRAME + 5] {
+            let (before, after) = live_in(&pcm, piece);
+            let chunks = [before, after].concat();
+            assert_eq!(ends(&chunks), plan, "{what}, pieces of {piece}");
+            assert_eq!(chunks.concat(), pcm, "{what}: every sample once");
+        }
+    }
+
+    /// Frame probabilities from spans of seconds, each with one probability.
+    fn probs_of(spans: &[(f64, f64, f32)]) -> Vec<f32> {
+        spans
+            .iter()
+            .flat_map(|&(from, to, prob)| {
+                let frames = s(to) / FRAME - s(from) / FRAME;
+                std::iter::repeat_n(prob, frames)
+            })
+            .collect()
     }
 
     #[test]
@@ -544,11 +658,9 @@ mod tests {
         // A partial last frame, scored padded.
         let mut pcm = long_clip();
         pcm.extend([1.0; 100]);
-        let (mut once, _) = chunker();
-        let mut offline = once.push(&pcm[..]);
-        offline.extend(once.finish());
-        // The pauses' midpoints, then the 41.5 s left split evenly.
-        assert_eq!(cuts(&offline), vec![29.5, 58.5, 79.3]);
+        // The pauses' midpoints, then the 21.5 s left split evenly: the whole
+        // clip's plan.
+        let planned = vec![14.5, 28.5, 39.3];
 
         // Pieces that split frames, as the recorder's do.
         let (mut chunker, counts) = chunker();
@@ -556,11 +668,11 @@ mod tests {
         for piece in pcm.chunks(FRAME * 3 + 7) {
             live.extend(chunker.push(piece));
         }
-        // A cut is made whenever more than 45 s is waiting: 2 of the 4 chunks
-        // before the end.
+        // A cut is made once 22 s is waiting and 5 s follow it: 2 of the 4
+        // chunks before the end.
         assert_eq!(live.len(), 2, "chunks are ready while audio still arrives");
         live.extend(chunker.finish());
-        assert_eq!(lengths(&live), lengths(&offline));
+        assert_eq!(cuts(&live), planned);
         assert_eq!(live.concat(), pcm, "every sample once, in order");
 
         // One stateful scorer for the clip, scoring each frame once.
@@ -572,11 +684,98 @@ mod tests {
     }
 
     #[test]
+    fn a_30s_dictation_is_cut_before_it_stops() {
+        let probs = probs_with_pauses(30.0, &[(6.0, 6.4), (13.0, 13.8), (22.0, 22.5)]);
+        let pcm = clip(&probs);
+        let (before, after) = live(&pcm);
+        // The long pause near 15 s, cut while the recording still goes.
+        assert_eq!(cuts(&[before.clone(), after.clone()].concat()), vec![13.4]);
+        assert_eq!(before.len(), 1, "one chunk decoded while recording");
+        assert!(after.concat().len() <= s(22.0), "at most 22 s left at stop");
+        assert_live_matches_plan(&probs, "30 s dictation");
+    }
+
+    #[test]
+    fn live_cuts_match_batch_and_leave_little_at_stop() {
+        // Run-on speech, with a breath every 4 s, at lengths 20-90 s.
+        let breaths: Vec<(f64, f64)> = (1..23)
+            .map(|i| (4.0 * i as f64, 4.0 * i as f64 + 0.3))
+            .collect();
+        for tenths in (200..=900).step_by(13) {
+            let seconds = tenths as f64 / 10.0;
+            let probs = probs_with_pauses(seconds, &breaths);
+            let (_, after) = live(&clip(&probs));
+            let left = after.concat().len();
+            // A recording that stops during a breath, just as 22 s waits, keeps
+            // that breath and the speech after it that ends the pause.
+            assert!(left <= s(23.0), "{seconds} s: {left} samples left at stop");
+            assert_live_matches_plan(&probs, &format!("{seconds} s of run-on speech"));
+        }
+        // With no pause at all, a hard cut needs 25 s waiting.
+        for seconds in [21.0, 26.0, 33.0, 47.0, 64.0, 90.0] {
+            let probs = probs_with_pauses(seconds, &[]);
+            let (_, after) = live(&clip(&probs));
+            assert!(after.concat().len() <= s(25.0), "{seconds} s, no pause");
+            assert_live_matches_plan(&probs, &format!("{seconds} s, no pause"));
+        }
+    }
+
+    #[test]
+    fn a_pause_that_leaves_a_short_rest_is_not_cut_live() {
+        // The pause at 19 s scores best, but at 22-24 s it leaves under 5 s,
+        // so the plan cuts at the weaker one at 8 s until 24 s.
+        assert_eq!(plan(22.0, &[(7.8, 8.2), (18.5, 19.5)]), vec![8.0]);
+        for tenths in 220..=245 {
+            let seconds = tenths as f64 / 10.0;
+            let probs = probs_with_pauses(seconds, &[(7.8, 8.2), (18.5, 19.5)]);
+            assert_live_matches_plan(&probs, &format!("{seconds} s"));
+        }
+    }
+
+    #[test]
+    fn a_short_burst_in_a_pause_does_not_move_a_live_cut() {
+        // A 200 ms click in a long pause looks like speech until it is over;
+        // the whole clip drops it as too short, so the pause runs 9-30 s.
+        let probs = probs_of(&[
+            (0.0, 9.0, 1.0),
+            (9.0, 22.5, 0.0),
+            (22.5, 22.7, 1.0),
+            (22.7, 30.0, 0.0),
+            (30.0, 50.0, 1.0),
+        ]);
+        let first = planned(&probs)[0];
+        assert!(
+            first.abs_diff(s(19.5)) < s(0.1),
+            "the whole pause's midpoint"
+        );
+        assert_live_matches_plan(&probs, "short burst");
+    }
+
+    #[test]
+    fn an_uncertain_end_of_speech_does_not_move_a_live_cut() {
+        // Speech fades below 0.35 for one frame at 12 s, then hovers between
+        // 0.35 and 0.5 until 23 s: still speech until a clearly silent frame
+        // ends it, back at 12 s. That pause, 12-24 s, beats the short one at
+        // 7 s; a live cut made while the speech seemed to go on would not.
+        let probs = probs_of(&[
+            (0.0, 7.0, 1.0),
+            (7.0, 7.2, 0.0),
+            (7.2, 12.0, 1.0),
+            (12.0, 12.04, 0.2),
+            (12.04, 23.0, 0.4),
+            (23.0, 24.0, 0.0),
+            (24.0, 50.0, 1.0),
+        ]);
+        assert!(planned(&probs)[0] > s(17.0), "the long pause wins");
+        assert_live_matches_plan(&probs, "mid-range probabilities");
+    }
+
+    #[test]
     fn live_cuts_wait_for_a_pause_to_end() {
-        // At 45 s the pause so far is 34-45 s, a cut at 39.5 s; the whole
-        // pause's midpoint, 42 s, is out of reach, so the plan cuts at 40 s.
-        let pcm = clip(&probs_with_pauses(90.0, &[(34.0, 50.0)]));
-        let planned = vec![s(40.0), s(40.0), pcm.len() - s(80.0)];
+        // At 22 s the pause so far is 17-22 s, a cut at 19.5 s; the whole
+        // pause's midpoint, 21 s, is out of reach, so the plan cuts at 20 s.
+        let pcm = clip(&probs_with_pauses(50.0, &[(17.0, 25.0)]));
+        let planned = vec![s(20.0), s(20.0), pcm.len() - s(40.0)];
 
         let (mut chunker, _) = chunker();
         let mut live = Vec::new();
@@ -589,7 +788,7 @@ mod tests {
 
     #[test]
     fn audio_that_is_one_chunk_never_loads_a_vad() {
-        let probs = probs_with_pauses(40.0, &[(20.0, 21.0)]);
+        let probs = probs_with_pauses(20.0, &[(10.0, 11.0)]);
         let pcm = clip(&probs);
         let (mut chunker, counts) = chunker();
         for frame in pcm.chunks(FRAME) {
@@ -610,7 +809,7 @@ mod tests {
         }
         assert_eq!(chunks.len(), 1);
         chunks.extend(chunker.finish());
-        assert_eq!(cuts(&chunks), vec![29.5]);
+        assert_eq!(cuts(&chunks), vec![14.5]);
         assert_eq!(chunks.concat(), pcm, "no audio lost");
     }
 }
